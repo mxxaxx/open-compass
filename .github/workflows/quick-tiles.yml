@@ -9,9 +9,7 @@ on:
       region:
         description: Extract path under /extracts/europe/ on download.openstreetmap.fr (without -latest.osm.pbf)
         default: netherlands/zuid_holland
-  push:
-    branches: [main]
-    paths: ['.github/workflows/quick-tiles.yml']
+  # Manual only: it deploys ONE region's tiles and would replace the full NL/UK/DE set.
 
 permissions:
   contents: read
