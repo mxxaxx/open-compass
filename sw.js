@@ -1,5 +1,5 @@
 /* Open Compass service worker */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `open-compass-${VERSION}`;
 
 const SHELL = [
@@ -43,42 +43,54 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
+const CACHE_FIRST = new Set([scopeUrl('./vendor/opening_hours.mjs')]);
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // never touch Overpass, tiles, etc.
 
-  if (req.mode === 'navigate') {
-    event.respondWith(networkFirstNavigation(req));
+  if (req.mode !== 'navigate' && CACHE_FIRST.has(url.origin + url.pathname)) {
+    event.respondWith(cacheFirst(req));
   } else {
-    event.respondWith(staleWhileRevalidate(req, event));
+    event.respondWith(networkFirst(req));
   }
 });
 
-async function networkFirstNavigation(req) {
+function cacheable(res) {
+  return res && res.ok && res.type === 'basic';
+}
+
+// Network-first: always try fresh (revalidating HTTP cache), fall back to cache offline.
+async function networkFirst(req) {
   const cache = await caches.open(CACHE);
+  const isNav = req.mode === 'navigate';
   try {
-    const res = await fetch(req);
-    if (res && res.ok) cache.put(scopeUrl('./index.html'), res.clone()).catch(() => {});
+    // Navigation requests can't be re-created with a different cache mode, so fetch by URL.
+    const res = await fetch(isNav ? req.url : req, { cache: 'no-cache' });
+    if (cacheable(res)) {
+      const key = isNav ? scopeUrl('./index.html') : req;
+      cache.put(key, res.clone()).catch(() => {});
+    }
     return res;
   } catch (err) {
-    const cached = (await cache.match(scopeUrl('./index.html'))) || (await cache.match(scopeUrl('./')));
+    const cached = isNav
+      ? (await cache.match(req)) ||
+        (await cache.match(scopeUrl('./index.html'))) ||
+        (await cache.match(scopeUrl('./')))
+      : await cache.match(req);
     if (cached) return cached;
     throw err;
   }
 }
 
-async function staleWhileRevalidate(req, event) {
+// Cache-first for large, rarely-changing vendor files.
+async function cacheFirst(req) {
   const cache = await caches.open(CACHE);
-  const cached = await cache.match(req, { ignoreSearch: true });
-  const network = fetch(req).then((res) => {
-    if (res && res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => {});
-    return res;
-  });
-  if (cached) {
-    event.waitUntil(network.catch(() => {}));
-    return cached;
-  }
-  return network;
+  const cached = await cache.match(req);
+  if (cached) return cached;
+  const res = await fetch(req);
+  if (cacheable(res)) cache.put(req, res.clone()).catch(() => {});
+  return res;
 }

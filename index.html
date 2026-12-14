@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Open Compass</title>
   <meta name="description" content="Points you to the nearest shop that is open right now.">
   <meta name="theme-color" content="#0d0f12">
@@ -91,9 +91,9 @@
 
         <!-- result -->
         <div class="view view-result">
-          <div class="distance" aria-live="polite"><span id="dist-num">–</span><span class="unit" id="dist-unit"></span></div>
+          <div class="distance"><span id="dist-num">–</span><span class="unit" id="dist-unit"></span></div>
           <h2 class="place-name" id="place-name"></h2>
-          <p class="place-meta"><span id="place-kind"></span><span class="dot">•</span><span id="place-open" class="open-pill"></span></p>
+          <p class="place-meta"><span id="place-kind"></span><span class="dot" aria-hidden="true">•</span><span id="place-open" class="open-pill"></span></p>
           <p class="place-addr" id="place-addr"></p>
           <a class="btn-dir" id="directions" href="#" target="_blank" rel="noopener">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 2 21 21 12 16.5 3 21Z" fill="currentColor"/></svg>
@@ -104,15 +104,17 @@
 
         <!-- message: none-found / error / not-in-NL -->
         <div class="view view-msg" role="alert">
-          <div class="msg-emoji" id="msg-emoji">🤷</div>
+          <div class="msg-emoji" id="msg-emoji" aria-hidden="true">🤷</div>
           <h2 class="msg-title" id="msg-title"></h2>
           <p class="msg-body" id="msg-body"></p>
           <button class="btn-primary" id="retry" type="button">Try again</button>
         </div>
       </section>
 
-      <p class="note" id="note" hidden></p>
+      <button class="note" id="note" type="button" hidden></button>
     </main>
+
+    <p class="sr-only" id="sr" aria-live="polite" aria-atomic="true"></p>
 
     <footer class="foot">
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Data © OpenStreetMap contributors</a>

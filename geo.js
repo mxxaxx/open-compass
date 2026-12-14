@@ -32,3 +32,14 @@ export function formatDistance(m) {
   if (km < 9.95) return `${km.toFixed(1)} km`;
   return `${Math.round(km)} km`;
 }
+
+/** Ray-casting point-in-polygon test. `poly` is an array of [lon, lat] pairs. */
+export function pointInPolygon(lat, lon, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}

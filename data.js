@@ -2,27 +2,40 @@
 // returns open places sorted by distance.
 
 import opening_hours from './vendor/opening_hours.mjs';
-import { haversine, bearing } from './geo.js';
+import { haversine, bearing, pointInPolygon } from './geo.js';
 
 export const OVERPASS_ENDPOINTS = [
+  'https://overpass.private.coffee/api/interpreter',
   'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://maps.vk.com/osm/tools/overpass/api/interpreter',
 ];
 
 export const RADII = [1500, 5000, 15000, 40000];
 export const CACHE_TTL_MS = 5 * 60 * 1000;
+export const DEADLINE_MS = 45000; // overall budget for one findOpenPlaces call
+export const COOLDOWN_MS = 30000; // skip an endpoint this long after a 429/504
 const REQUEST_TIMEOUT_MS = 30000;
+const FRIENDLY_ERROR = "Couldn't reach the map data server. Try again in a moment.";
 
 const ALCOHOL_SHOPS = ['alcohol', 'wine', 'beverages', 'supermarket', 'convenience'];
+const DRINK_SHOPS = ['alcohol', 'wine', 'beverages'];
+const UK_SMALL_SHOPS = ['newsagent', 'kiosk', 'deli'];
+const SPIRITS_RE = /^(yes|retail|only)$/;
+const DRINK_YES_RE = /^(yes|retail)$/;
 
-// Each filter is an Overpass tag-filter string applied to node, way and relation.
+const F_BROAD = `["shop"~"^(${ALCOHOL_SHOPS.join('|')})$"]["alcohol"!="no"]`;
+const F_DRINK_SHOPS = `["shop"~"^(${DRINK_SHOPS.join('|')})$"]["alcohol"!="no"]`;
+const F_SPIRITS_TAGGED = '["shop"]["drink:spirits"~"^(yes|retail|only)$"]';
+const F_UK_SMALL = `["shop"~"^(${UK_SMALL_SHOPS.join('|')})$"][~"^drink:(beer|wine|spirits)$"~"^(yes|retail)$"]`;
+
+// Each filter is an Overpass tag-filter string applied with `nwr` (node, way, relation).
+// `filters` is the default (broad) set; see alcoholFilters() for the variants.
 export const MODES = {
   alcohol: {
     id: 'alcohol',
     label: 'Alcohol',
     countries: ['NL', 'UK'],
-    filters: [`["shop"~"^(${ALCOHOL_SHOPS.join('|')})$"]["alcohol"!="no"]`],
+    filters: [F_BROAD],
   },
   cannabis: {
     id: 'cannabis',
@@ -32,18 +45,48 @@ export const MODES = {
       '["shop"="cannabis"]',
       '["amenity"="coffeeshop"]',
       '["cannabis"~"^(yes|retail|only)$"]',
+      '["cannabis:recreational"~"^(yes|only)$"]',
     ],
   },
 };
 
 // ---------------------------------------------------------------- country
 
-/** Rough country detection from bounding boxes. */
+// Rough outline of the European Netherlands incl. Wadden islands and Zeeland, [lon, lat].
+export const NL_POLY = [
+  [3.36, 51.37], [3.38, 51.27], [3.80, 51.21], [3.97, 51.22], [4.24, 51.37], [4.43, 51.36],
+  [4.55, 51.43], [4.77, 51.50], [5.04, 51.47], [5.10, 51.43], [5.22, 51.27], [5.48, 51.29],
+  [5.63, 51.20], [5.84, 51.16], [5.74, 50.96], [5.64, 50.85], [5.70, 50.75], [6.01, 50.75],
+  [6.07, 50.85], [6.08, 50.92], [5.87, 51.05], [6.08, 51.15], [6.17, 51.18], [6.07, 51.24],
+  [6.22, 51.36], [6.21, 51.51], [5.95, 51.73], [6.03, 51.83], [6.40, 51.83], [6.83, 51.97],
+  [6.72, 52.12], [7.07, 52.23], [7.03, 52.63], [7.08, 52.85], [7.23, 53.18], [7.20, 53.35],
+  [6.9, 53.6], [6.0, 53.6], [4.6, 53.3], [4.45, 52.9], [4.4, 52.3], [4.0, 51.95], [3.4, 51.6],
+];
+
+/** Inside the (old) rough NL bounding box widened by 0.3°: "near the Netherlands". */
+export function nearNL(lat, lon) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+  return lat >= 50.45 && lat <= 54.0 && lon >= 2.9 && lon <= 7.55;
+}
+
+/** Island of Ireland outside Northern Ireland (rough). */
+function inRepublicOfIreland(lat, lon) {
+  return lon < -5.4 && lat > 51.3 && lat < 55.4 && !(lat > 54.05 && lon >= -8.2);
+}
+
+/** Northern French coast that falls inside the UK box. */
+function inFranceNearUK(lat, lon) {
+  return (lon > 0 && lat < 50.7) || (lon > 1.45 && lat < 51.0);
+}
+
+/** Rough country detection: NL polygon, then a UK box minus Ireland/France. */
 export function countryOf(lat, lon) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-  // NL first: its box does not overlap the UK box (UK east edge 1.8 < NL west edge 3.2).
-  if (lat >= 50.75 && lat <= 53.7 && lon >= 3.2 && lon <= 7.25) return 'NL';
-  if (lat >= 49.8 && lat <= 60.9 && lon >= -8.7 && lon <= 1.8) return 'UK';
+  if (nearNL(lat, lon) && pointInPolygon(lat, lon, NL_POLY)) return 'NL';
+  if (lat >= 49.8 && lat <= 60.9 && lon >= -8.7 && lon <= 1.8) {
+    if (inRepublicOfIreland(lat, lon) || inFranceNearUK(lat, lon)) return null;
+    return 'UK';
+  }
   return null;
 }
 
@@ -60,32 +103,58 @@ export function ukStateOf(lat, lon) {
 
 // ---------------------------------------------------------------- query
 
-/** Build Overpass QL for a mode around a point. */
-export function buildQuery(mode, lat, lon, radius) {
+/**
+ * Query variant for a search: 'nl-spirits' (NL + spiritsOnly: specialist shops only),
+ * 'uk' (adds newsagents/kiosks/delis tagged with drink:*), or 'base'.
+ */
+export function queryVariant(mode, country, spiritsOnly = false) {
+  if (mode !== 'alcohol') return 'base';
+  if (country === 'NL' && spiritsOnly) return 'nl-spirits';
+  if (country === 'UK') return 'uk';
+  return 'base';
+}
+
+function filtersFor(mode, radius, variant) {
+  if (mode !== 'alcohol') return MODES[mode].filters;
+  if (variant === 'nl-spirits' || radius >= 40000) return [F_DRINK_SHOPS, F_SPIRITS_TAGGED];
+  if (variant === 'uk') return [F_BROAD, F_UK_SMALL];
+  return [F_BROAD];
+}
+
+/**
+ * Build Overpass QL for a mode around a point.
+ * @param {{variant?: string, country?: string|null, spiritsOnly?: boolean}} [opts]
+ */
+export function buildQuery(mode, lat, lon, radius, opts = {}) {
   const m = MODES[mode];
   if (!m) throw new Error(`Unknown mode: ${mode}`);
+  const variant = opts.variant || queryVariant(mode, opts.country ?? null, !!opts.spiritsOnly);
   const la = Number(lat).toFixed(6);
   const lo = Number(lon).toFixed(6);
   const r = Math.round(radius);
-  const parts = [];
-  for (const f of m.filters) {
-    for (const type of ['node', 'way', 'relation']) {
-      parts.push(`  ${type}${f}(around:${r},${la},${lo});`);
-    }
-  }
-  return `[out:json][timeout:25];\n(\n${parts.join('\n')}\n);\nout center tags;`;
+  const timeout = r >= 40000 ? 40 : 25;
+  const parts = filtersFor(mode, r, variant).map((f) => `  nwr${f}(around:${r},${la},${lo});`);
+  return `[out:json][timeout:${timeout}];\n(\n${parts.join('\n')}\n);\nout center tags qt;`;
 }
 
 // ---------------------------------------------------------------- fetch + cache
 
 const cache = new Map(); // key -> { time, elements }
+const cooling = new Map(); // endpoint index -> cooldown-until timestamp
+let preferredEndpoint = 0;
 
 export function clearCache() {
   cache.clear();
 }
 
-function cacheKey(mode, lat, lon, radius) {
-  return `${mode}|${lat.toFixed(3)}|${lon.toFixed(3)}|${radius}`;
+/** Forget endpoint cooldowns and preference (mainly for tests). */
+export function resetEndpoints() {
+  cooling.clear();
+  preferredEndpoint = 0;
+}
+
+function cacheKey(mode, variant, lat, lon, radius) {
+  return `${mode}|${variant}|${lat.toFixed(3)}|${lon.toFixed(3)}|${radius}`;
 }
 
 function abortError() {
@@ -106,15 +175,19 @@ async function postOverpass(url, query, signal) {
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-      body: 'data=' + encodeURIComponent(query),
+      // URLSearchParams => application/x-www-form-urlencoded, a CORS-simple request.
+      body: new URLSearchParams({ data: query }),
       signal: ctrl.signal,
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      const e = new Error(`HTTP ${res.status}`);
+      e.status = res.status;
+      throw e;
+    }
     const json = await res.json();
     if (!json || !Array.isArray(json.elements)) throw new Error('Bad response');
-    // Overpass reports runtime errors/timeouts in `remark` with partial/no data.
-    if (json.remark && /error|timed out/i.test(json.remark) && json.elements.length === 0) {
+    // Overpass reports runtime errors/timeouts in `remark`, possibly with partial data.
+    if (typeof json.remark === 'string' && /runtime error|timed out|out of memory/i.test(json.remark)) {
       throw new Error(json.remark);
     }
     return json.elements;
@@ -124,31 +197,37 @@ async function postOverpass(url, query, signal) {
   }
 }
 
-let preferredEndpoint = 0;
+function endpointOrder() {
+  const n = OVERPASS_ENDPOINTS.length;
+  const order = Array.from({ length: n }, (_, i) => (preferredEndpoint + i) % n);
+  const now = Date.now();
+  const ready = order.filter((i) => !(cooling.get(i) > now));
+  return ready.length ? ready : order;
+}
 
-async function fetchElements(mode, lat, lon, radius, signal) {
-  const key = cacheKey(mode, lat, lon, radius);
+async function fetchElements(mode, variant, lat, lon, radius, signal) {
+  const key = cacheKey(mode, variant, lat, lon, radius);
   const hit = cache.get(key);
   if (hit && Date.now() - hit.time < CACHE_TTL_MS) return hit.elements;
 
-  const query = buildQuery(mode, lat, lon, radius);
-  const n = OVERPASS_ENDPOINTS.length;
+  const query = buildQuery(mode, lat, lon, radius, { variant });
   let lastErr;
-  for (let i = 0; i < n; i++) {
+  for (const idx of endpointOrder()) {
     if (signal?.aborted) throw abortError();
-    const idx = (preferredEndpoint + i) % n;
     try {
       const elements = await postOverpass(OVERPASS_ENDPOINTS[idx], query, signal);
       preferredEndpoint = idx;
+      cooling.delete(idx);
       cache.set(key, { time: Date.now(), elements });
       if (cache.size > 40) cache.delete(cache.keys().next().value);
       return elements;
     } catch (err) {
       if (signal?.aborted) throw abortError();
+      if (err && (err.status === 429 || err.status === 504)) cooling.set(idx, Date.now() + COOLDOWN_MS);
       lastErr = err;
     }
   }
-  const e = new Error("Couldn't reach the map data server. Try again in a moment.");
+  const e = new Error(FRIENDLY_ERROR);
   e.cause = lastErr;
   throw e;
 }
@@ -159,6 +238,11 @@ function nominatimFor(lat, lon, country) {
   const nom = { lat: String(lat), lon: String(lon), address: {} };
   if (country === 'NL') nom.address = { country_code: 'nl', state: '' };
   else if (country === 'UK') nom.address = { country_code: 'gb', state: ukStateOf(lat, lon) };
+  else {
+    // Outside NL/UK (border areas): best guess so PH rules evaluate instead of throwing.
+    const cc = lon < -5.4 && lat < 55.4 ? 'ie' : lat < 51.5 && lon < 6.0 ? 'be' : 'de';
+    nom.address = { country_code: cc, state: '' };
+  }
   return nom;
 }
 
@@ -186,16 +270,26 @@ export function evaluateHours(value, lat, lon, now = new Date()) {
 
 // ---------------------------------------------------------------- place shaping
 
+function isCannabisShop(t) {
+  return (
+    t.shop === 'cannabis' ||
+    t.amenity === 'coffeeshop' ||
+    SPIRITS_RE.test(t.cannabis || '') ||
+    /^(yes|only)$/.test(t['cannabis:recreational'] || '')
+  );
+}
+
 function kindOf(tags, country) {
-  if (tags.shop === 'cannabis' || tags.amenity === 'coffeeshop' || /^(yes|retail|only)$/.test(tags.cannabis || '')) {
-    return 'Coffeeshop';
-  }
+  if (isCannabisShop(tags)) return 'Coffeeshop';
   switch (tags.shop) {
     case 'alcohol': return country === 'NL' ? 'Slijterij' : 'Off-licence';
     case 'wine': return 'Wine shop';
     case 'beverages': return 'Drinks shop';
     case 'supermarket': return 'Supermarket';
     case 'convenience': return 'Convenience store';
+    case 'newsagent': return 'Newsagent';
+    case 'kiosk': return 'Kiosk';
+    case 'deli': return 'Deli';
     default: return 'Shop';
   }
 }
@@ -216,24 +310,33 @@ function coordsOf(el) {
 
 /**
  * Whether a shop (alcohol mode) can be expected to sell spirits / hard liquor.
+ * An explicit `drink:spirits=no` always excludes; `drink:spirits=yes|retail|only` includes.
  * NL: supermarkets and convenience stores may only sell drinks up to 15% ABV;
- * spirits are sold at a slijterij (shop=alcohol) or a licensed wine/drinks shop.
- * UK (and elsewhere): supermarkets, convenience stores and off-licences all do.
- * An explicit `drink:spirits=no` always excludes.
+ * spirits are sold at a slijterij (shop=alcohol) or a wine/drinks shop tagged as such.
+ * UK (and elsewhere): supermarkets, convenience stores, off-licences and drinks shops do;
+ * wine merchants and newsagents/kiosks/delis only when tagged drink:spirits.
  */
 export function sellsSpirits(tags, country) {
   const t = tags || {};
   const ds = t['drink:spirits'] || '';
   if (ds === 'no') return false;
-  if (country !== 'NL') return true;
-  if (t.shop === 'alcohol') return true;
-  if (t.shop === 'wine' || t.shop === 'beverages') return /^(yes|retail)$/.test(ds);
-  return /^(yes|retail|only)$/.test(ds);
+  if (SPIRITS_RE.test(ds)) return true;
+  if (country === 'NL') return t.shop === 'alcohol';
+  return ['alcohol', 'beverages', 'supermarket', 'convenience'].includes(t.shop);
 }
 
 function matchesMode(mode, t) {
-  if (mode === 'alcohol') return ALCOHOL_SHOPS.includes(t.shop) && t.alcohol !== 'no';
-  return t.shop === 'cannabis' || t.amenity === 'coffeeshop' || /^(yes|retail|only)$/.test(t.cannabis || '');
+  if (mode === 'alcohol') {
+    if (!t.shop || t.alcohol === 'no') return false;
+    if (ALCOHOL_SHOPS.includes(t.shop)) return true;
+    if (SPIRITS_RE.test(t['drink:spirits'] || '')) return true;
+    return (
+      UK_SMALL_SHOPS.includes(t.shop) &&
+      ['beer', 'wine', 'spirits'].some((d) => DRINK_YES_RE.test(t[`drink:${d}`] || ''))
+    );
+  }
+  if (t['cannabis:recreational'] === 'no' || t['cannabis:cbd'] === 'only') return false;
+  return isCannabisShop(t);
 }
 
 /** Turn raw Overpass elements into Place objects (unfiltered by open state). */
@@ -251,6 +354,8 @@ export function toPlaces(elements, { lat, lon, mode, now = new Date(), spiritsOn
       seen.add(id);
       const [plat, plon] = c;
       const country = countryOf(plat, plon);
+      // NL Alcoholwet: no alcohol sales at petrol stations.
+      if (mode === 'alcohol' && country === 'NL' && t.amenity === 'fuel') continue;
       if (spiritsOnly && mode === 'alcohol' && !sellsSpirits(t, country)) continue;
       const hours = evaluateHours(t.opening_hours, plat, plon, now);
       const kind = kindOf(t, country);
@@ -280,35 +385,60 @@ export function toPlaces(elements, { lat, lon, mode, now = new Date(), spiritsOn
 
 /**
  * @param {boolean} [opts.spiritsOnly=false] alcohol mode only: keep only places that
- *   sell spirits (see sellsSpirits). Same Overpass query/cache; filtered client-side,
- *   and radius expansion continues until an open spirits seller is found.
+ *   sell spirits (see sellsSpirits). In NL this uses a narrower Overpass query
+ *   (specialist shops); elsewhere the same query, filtered client-side. Radius
+ *   expansion continues until an open spirits seller is found.
+ * @param {number} [opts.deadlineMs=DEADLINE_MS] overall time budget; on expiry the
+ *   friendly "Couldn't reach the map data server" error is thrown.
  * @returns {Promise<{places: object[], radiusUsed: number, country: 'NL'|'UK'|null}>}
  */
 export async function findOpenPlaces({
   lat, lon, mode, now = new Date(), signal, includeUnknown = false, spiritsOnly = false,
+  deadlineMs = DEADLINE_MS,
 } = {}) {
   if (!MODES[mode]) throw new Error(`Unknown mode: ${mode}`);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error('Your location is not available yet.');
   if (signal?.aborted) throw abortError();
 
   const country = countryOf(lat, lon);
-  // Coffeeshops exist only in NL. Searching from the UK is pointless; from an
-  // unknown country (e.g. near the Belgian/German border) we still search but
-  // keep only Dutch results.
-  if (mode === 'cannabis' && country === 'UK') return { places: [], radiusUsed: 0, country };
-
-  let radiusUsed = RADII[RADII.length - 1];
-  for (const radius of RADII) {
-    const elements = await fetchElements(mode, lat, lon, radius, signal);
-    let places = toPlaces(elements, { lat, lon, mode, now, spiritsOnly }).filter(
-      (p) => p.distance <= radius * 1.05 && (p.open || (includeUnknown && !p.hoursKnown)),
-    );
-    if (mode === 'cannabis') places = places.filter((p) => p.country === 'NL');
-    if (places.length) {
-      places.sort((a, b) => a.distance - b.distance || (a.hoursKnown === b.hoursKnown ? 0 : a.hoursKnown ? -1 : 1));
-      return { places, radiusUsed: radius, country };
-    }
-    radiusUsed = radius;
+  // Coffeeshops exist only in NL. From the UK or far from NL, don't search; near the
+  // border (e.g. Belgium/Germany) search but keep only Dutch results.
+  if (mode === 'cannabis' && (country === 'UK' || !nearNL(lat, lon))) {
+    return { places: [], radiusUsed: 0, country };
   }
-  return { places: [], radiusUsed, country };
+  const variant = queryVariant(mode, country, spiritsOnly);
+
+  // Combine caller signal with an overall deadline.
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const onAbort = () => ctrl.abort();
+  if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, deadlineMs);
+
+  try {
+    let radiusUsed = RADII[RADII.length - 1];
+    for (const radius of RADII) {
+      const elements = await fetchElements(mode, variant, lat, lon, radius, ctrl.signal);
+      let places = toPlaces(elements, { lat, lon, mode, now, spiritsOnly }).filter(
+        (p) => p.distance <= radius * 1.05 && (p.open || (includeUnknown && !p.hoursKnown)),
+      );
+      if (mode === 'cannabis') places = places.filter((p) => p.country === 'NL');
+      if (places.length) {
+        places.sort((a, b) => a.distance - b.distance || (a.hoursKnown === b.hoursKnown ? 0 : a.hoursKnown ? -1 : 1));
+        return { places, radiusUsed: radius, country };
+      }
+      radiusUsed = radius;
+    }
+    return { places: [], radiusUsed, country };
+  } catch (err) {
+    if (timedOut && !signal?.aborted) {
+      const e = new Error(FRIENDLY_ERROR);
+      e.cause = err;
+      throw e;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
+  }
 }

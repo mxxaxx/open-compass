@@ -7,6 +7,15 @@ A tiny web app that turns your phone into a compass pointing at the **nearest sh
 
 Live at **https://mxxaxx.github.io/open-compass/**. Plain HTML/CSS/ES modules, no build step.
 
+## Features
+
+- Two compasses: **Alcohol** and **Cannabis** (coffeeshops, NL only).
+- **Hard-liquor toggle**: Dutch supermarkets don't sell spirits, so you can include or exclude slijterijen (liquor stores, NL only).
+- **Open-now filter** using each place's OpenStreetMap `opening_hours`.
+- Live **distance** to the target.
+- One-tap **Apple Maps directions**.
+- **Installable** (PWA, works offline for the app shell).
+
 ## Install on iPhone
 
 1. Open the link above in **Safari**.
@@ -21,6 +30,29 @@ On desktop it still works; the arrow points relative to north because there is n
 - Opening hours are community-maintained and may be missing, out of date, or wrong (holidays, special closures). Places without parseable hours are hidden. Always double-check before you walk across town.
 - Your location is only used in your browser to query OpenStreetMap; nothing is stored on a server.
 - 18+ only. Please drink and consume responsibly and follow local laws.
+
+## Hosting
+
+It's a plain static site with **no build step**: serve the repo root as-is from any static host.
+
+- **GitHub Pages**: Settings › Pages › *Deploy from a branch* › `main` / `(root)`. (`.nojekyll` is included.)
+- **Cloudflare Pages** or **Vercel**: no build command, output directory = repo root.
+- **Locally**: `python3 -m http.server 8000`, then open http://localhost:8000.
+
+Notes:
+
+- It **must be served over HTTPS**: geolocation, the compass (device orientation) and the service worker require a secure context (`localhost` is the only exception).
+- All paths are relative, so hosting in a subfolder (e.g. `/open-compass/`) works.
+- **Bump `VERSION` in `sw.js` on each release** so installed copies drop old caches.
+- Data comes from public **Overpass API** instances; respect their [fair-use policy](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances) and don't hammer them (no tight polling loops, keep queries small). Apps hosted on Netlify have been reported as blocked by overpass-api.de, so prefer GitHub Pages or Cloudflare Pages.
+
+## Tests
+
+```sh
+TZ=Europe/Amsterdam node tests/data.test.mjs
+```
+
+Runs automatically on every push via GitHub Actions (`.github/workflows/test.yml`).
 
 ## License
 

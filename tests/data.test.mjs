@@ -2,9 +2,10 @@
 // opening_hours evaluates in the device local time zone (as on the phone); pin it to NL.
 process.env.TZ = "Europe/Amsterdam";
 import assert from 'node:assert/strict';
-import { haversine, bearing, formatDistance } from '../geo.js';
+import { haversine, bearing, formatDistance, pointInPolygon } from '../geo.js';
 import {
   MODES, countryOf, ukStateOf, buildQuery, evaluateHours, findOpenPlaces, clearCache, RADII, sellsSpirits,
+  nearNL, resetEndpoints, queryVariant, OVERPASS_ENDPOINTS,
 } from '../data.js';
 
 let passed = 0;
@@ -37,14 +38,24 @@ function overpassFixture() {
 
 let calls = [];
 let responder = (body) => overpassFixture();
+const HANG = Symbol('hang');
 globalThis.fetch = async (url, opts) => {
-  const query = decodeURIComponent(opts.body.replace(/^data=/, ''));
+  assert.ok(opts.body instanceof URLSearchParams, 'form-urlencoded body');
+  assert.equal(opts.headers, undefined, 'no custom headers');
+  const query = opts.body.get('data');
   calls.push({ url, query });
   const r = responder(query, url);
+  if (r === HANG) {
+    return new Promise((_, reject) => opts.signal.addEventListener('abort', () => {
+      const e = new Error('Aborted'); e.name = 'AbortError'; reject(e);
+    }, { once: true }));
+  }
   if (r instanceof Error) throw r;
   if (typeof r === 'number') return { ok: false, status: r, json: async () => ({}) };
+  if (r && !Array.isArray(r)) return { ok: true, status: 200, json: async () => ({ version: 0.6, ...r }) };
   return { ok: true, status: 200, json: async () => ({ version: 0.6, elements: r }) };
 };
+const reset = () => { clearCache(); resetEndpoints(); calls = []; };
 const radiusOf = (q) => Number(/around:(\d+)/.exec(q)[1]);
 
 // Wed 2026-12-16 20:00 Amsterdam (CET = UTC+1)
@@ -78,6 +89,33 @@ await test('countryOf', () => {
   assert.equal(countryOf(54.6, -5.93), 'UK'); // Belfast
   assert.equal(countryOf(48.85, 2.35), null); // Paris
   assert.equal(countryOf(52.52, 13.4), null); // Berlin
+  // NL polygon incl. Wadden islands, Zeeland and Limburg
+  for (const [n, la, lo] of [['Texel', 53.05, 4.8], ['Terschelling', 53.4, 5.3], ['Schiermonnikoog', 53.48, 6.2],
+    ['Vlissingen', 51.44, 3.57], ['Cadzand', 51.37, 3.40], ['Maastricht', 50.85, 5.69], ['Venlo', 51.37, 6.17],
+    ['Enschede', 52.22, 6.89], ['Groningen', 53.22, 6.57], ['Den Helder', 52.96, 4.76], ['Terneuzen', 51.33, 3.83]]) {
+    assert.equal(countryOf(la, lo), 'NL', n);
+  }
+  // Neighbours inside the old NL box are not NL
+  for (const [n, la, lo] of [['Brussels', 50.85, 4.35], ['Antwerp', 51.22, 4.40], ['Cologne', 50.94, 6.96],
+    ['Aachen', 50.78, 6.08], ['Düsseldorf', 51.23, 6.78]]) {
+    assert.equal(countryOf(la, lo), null, n);
+  }
+  // Northern Ireland is UK, Republic of Ireland is not
+  assert.equal(countryOf(55.0, -7.32), 'UK'); // Derry
+  assert.equal(countryOf(54.34, -7.64), 'UK'); // Enniskillen
+  assert.equal(countryOf(53.35, -6.26), null); // Dublin
+  assert.equal(countryOf(54.0, -6.4), null); // Dundalk
+  assert.equal(countryOf(51.9, -8.47), null); // Cork
+  // French coast inside the UK box
+  assert.equal(countryOf(50.72, 1.61), null); // Boulogne
+  assert.equal(countryOf(51.13, 1.31), 'UK'); // Dover
+  // nearNL: widened NL box
+  assert.equal(nearNL(50.85, 4.35), true); // Brussels
+  assert.equal(nearNL(50.94, 6.96), true); // Cologne
+  assert.equal(nearNL(48.85, 2.35), false); // Paris
+  assert.equal(nearNL(51.5, -0.12), false); // London
+  assert.equal(pointInPolygon(0.5, 0.5, [[0, 0], [1, 0], [1, 1], [0, 1]]), true);
+  assert.equal(pointInPolygon(1.5, 0.5, [[0, 0], [1, 0], [1, 1], [0, 1]]), false);
   assert.equal(ukStateOf(55.95, -3.19), 'Scotland');
   assert.equal(ukStateOf(51.48, -3.18), 'Wales');
   assert.equal(ukStateOf(54.6, -5.93), 'Northern Ireland');
@@ -102,23 +140,49 @@ await test('evaluateHours variants', () => {
   assert.equal(evaluateHours('Mo-Fr 09:00-18:00; PH off', 55.95, -3.19, new Date('2026-12-25T12:00:00Z')).known, true);
   assert.equal(evaluateHours('garbage!!', la, lo, WED_20).known, false);
   assert.equal(evaluateHours(undefined, la, lo, WED_20).known, false);
-  // PH outside NL/UK cannot be evaluated -> unknown, no throw
-  assert.equal(evaluateHours('Mo-Fr 09:00-18:00; PH off', 48.85, 2.35, WED_20).known, false);
+  // PH outside NL/UK: guessed country (BE/DE/IE) so PH rules still evaluate
+  const XMAS = new Date('2026-12-25T12:00:00Z');
+  for (const [la2, lo2] of [[50.85, 4.35], [50.94, 6.96], [53.35, -6.26], [48.85, 2.35]]) {
+    const h = evaluateHours('Mo-Fr 09:00-18:00; PH off', la2, lo2, XMAS);
+    assert.equal(h.known, true); assert.equal(h.open, false);
+  }
 });
 
 // ---- query -----------------------------------------------------------------
 await test('buildQuery shape', () => {
   const q = buildQuery('alcohol', 52.3731, 4.8926, 1500);
   assert.match(q, /^\[out:json\]\[timeout:25\];/);
-  for (const t of ['node', 'way', 'relation']) assert.ok(q.includes(`${t}["shop"~"^(alcohol|wine|beverages|supermarket|convenience)$"]["alcohol"!="no"](around:1500,52.373100,4.892600);`));
-  assert.match(q, /out center tags;$/);
+  assert.ok(q.includes('nwr["shop"~"^(alcohol|wine|beverages|supermarket|convenience)$"]["alcohol"!="no"](around:1500,52.373100,4.892600);'));
+  assert.ok(!/\b(node|way|relation)\[/.test(q));
+  assert.equal((q.match(/around:/g) || []).length, 1);
+  assert.match(q, /out center tags qt;$/);
+  for (const r of [5000, 15000]) assert.ok(buildQuery('alcohol', 52.37, 4.89, r).includes('supermarket|convenience'));
+  // 40 km: specialist shops + drink:spirits only, longer timeout
+  const far = buildQuery('alcohol', 52.3731, 4.8926, 40000);
+  assert.match(far, /^\[out:json\]\[timeout:40\];/);
+  assert.ok(!far.includes('supermarket'));
+  assert.ok(far.includes('nwr["shop"~"^(alcohol|wine|beverages)$"]["alcohol"!="no"](around:40000,'));
+  assert.ok(far.includes('nwr["shop"]["drink:spirits"~"^(yes|retail|only)$"](around:40000,'));
+  // NL spiritsOnly: narrow query at every radius
+  const nls = buildQuery('alcohol', 52.3731, 4.8926, 1500, { country: 'NL', spiritsOnly: true });
+  assert.ok(!nls.includes('supermarket'));
+  assert.ok(nls.includes('nwr["shop"]["drink:spirits"~"^(yes|retail|only)$"](around:1500,'));
+  // UK: newsagents/kiosks/delis with drink:* tags
+  const uk = buildQuery('alcohol', 51.5, -0.12, 1500, { country: 'UK' });
+  assert.ok(uk.includes('nwr["shop"~"^(newsagent|kiosk|deli)$"][~"^drink:(beer|wine|spirits)$"~"^(yes|retail)$"](around:1500,'));
+  assert.ok(uk.includes('supermarket|convenience'));
+  assert.ok(!buildQuery('alcohol', 52.37, 4.89, 1500, { country: 'NL' }).includes('newsagent'));
+  assert.equal(queryVariant('alcohol', 'NL', true), 'nl-spirits');
+  assert.equal(queryVariant('alcohol', 'UK', true), 'uk');
+  assert.equal(queryVariant('cannabis', 'NL', true), 'base');
   const c = buildQuery('cannabis', 52.3731, 4.8926, 5000);
-  assert.equal((c.match(/around:5000/g) || []).length, 9);
+  assert.equal((c.match(/around:5000/g) || []).length, 4);
+  assert.ok(c.includes('nwr["cannabis:recreational"~"^(yes|only)$"](around:5000,'));
 });
 
 // ---- findOpenPlaces ----------------------------------------------------------
 await test('alcohol: filters open, excludes alcohol=no/unknown/closed, sorted', async () => {
-  clearCache(); calls = [];
+  reset();
   const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
   assert.equal(res.country, 'NL');
   assert.equal(res.radiusUsed, 1500);
@@ -144,7 +208,7 @@ await test('includeUnknown adds unknown-hours places (not alcohol=no)', async ()
 });
 
 await test('cache: same rounded position+radius within TTL -> no refetch', async () => {
-  clearCache(); calls = [];
+  reset();
   await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
   await findOpenPlaces({ lat: AMS.lat + 0.0001, lon: AMS.lon, mode: 'alcohol', now: WED_20 });
   assert.equal(calls.length, 1);
@@ -153,7 +217,7 @@ await test('cache: same rounded position+radius within TTL -> no refetch', async
 });
 
 await test('radius expansion until an open place is found', async () => {
-  clearCache(); calls = [];
+  reset();
   // Only "Far drinks" (3 km, 24/7) is open on Sunday 03:00; it appears once radius >= 5000.
   const SUN_3AM = new Date('2026-12-20T02:00:00Z');
   responder = (q) => overpassFixture().filter((e) => {
@@ -168,7 +232,7 @@ await test('radius expansion until an open place is found', async () => {
 });
 
 await test('nothing open anywhere -> empty after all radii', async () => {
-  clearCache(); calls = [];
+  reset();
   responder = () => [];
   const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
   assert.deepEqual(res.places, []);
@@ -177,34 +241,127 @@ await test('nothing open anywhere -> empty after all radii', async () => {
 });
 
 await test('cannabis mode: coffeeshops only; UK short-circuits', async () => {
-  clearCache(); calls = [];
+  reset();
   responder = () => overpassFixture();
   const res = await findOpenPlaces({ ...AMS, mode: 'cannabis', now: WED_20 });
   assert.deepEqual(res.places.map((p) => p.name), ['The Bulldog', 'Coffeeshop Smokey']);
   assert.ok(res.places.every((p) => p.kind === 'Coffeeshop'));
   const uk = await findOpenPlaces({ lat: 51.5, lon: -0.12, mode: 'cannabis', now: WED_20 });
   assert.deepEqual(uk, { places: [], radiusUsed: 0, country: 'UK' });
+  const paris = await findOpenPlaces({ lat: 48.85, lon: 2.35, mode: 'cannabis', now: WED_20 });
+  assert.deepEqual(paris, { places: [], radiusUsed: 0, country: null });
   assert.equal(calls.length, 1);
 });
 
+await test('cannabis mode: recreational tag, excludes CBD-only / recreational=no', async () => {
+  reset();
+  const open = 'Mo-Su 09:00-01:00';
+  responder = () => [
+    { type: 'node', id: 401, ...off(100, 0), tags: { amenity: 'cafe', 'cannabis:recreational': 'yes', name: 'Rec', opening_hours: open } },
+    { type: 'node', id: 402, ...off(200, 0), tags: { shop: 'cannabis', 'cannabis:cbd': 'only', name: 'CBD store', opening_hours: open } },
+    { type: 'node', id: 403, ...off(300, 0), tags: { shop: 'cannabis', 'cannabis:recreational': 'no', name: 'Medical', opening_hours: open } },
+    { type: 'node', id: 404, ...off(400, 0), tags: { shop: 'cannabis', name: 'Plain', opening_hours: open } },
+  ];
+  const res = await findOpenPlaces({ ...AMS, mode: 'cannabis', now: WED_20 });
+  assert.deepEqual(res.places.map((p) => p.name), ['Rec', 'Plain']);
+  assert.equal(res.places[0].kind, 'Coffeeshop');
+});
+
+await test('cannabis mode from Belgium near border: searches, keeps only NL results', async () => {
+  reset();
+  const ANTWERP = { lat: 51.22, lon: 4.40 };
+  responder = () => [
+    { type: 'node', id: 501, lat: 51.21, lon: 4.41, tags: { shop: 'cannabis', name: 'Antwerp CBD', opening_hours: '24/7' } },
+    { type: 'node', id: 502, lat: 51.28, lon: 4.05, tags: { amenity: 'coffeeshop', name: 'Hulst', opening_hours: '24/7' } },
+  ];
+  const res = await findOpenPlaces({ ...ANTWERP, mode: 'cannabis', now: WED_20 });
+  assert.equal(res.country, null);
+  assert.deepEqual(res.places.map((p) => p.name), ['Hulst']);
+  assert.ok(calls.length >= 1);
+});
+
+await test('endpoint order', () => {
+  assert.deepEqual(OVERPASS_ENDPOINTS, [
+    'https://overpass.private.coffee/api/interpreter',
+    'https://overpass-api.de/api/interpreter',
+    'https://maps.vk.com/osm/tools/overpass/api/interpreter',
+  ]);
+});
+
 await test('endpoint fallback on HTTP 429 / network error', async () => {
-  clearCache(); calls = [];
+  reset();
   let n = 0;
   responder = () => (++n === 1 ? 429 : n === 2 ? new TypeError('network') : overpassFixture());
   const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
   assert.equal(res.places.length, 3);
-  assert.equal(new Set(calls.map((c) => c.url)).size, 3);
+  assert.deepEqual(calls.map((c) => c.url), OVERPASS_ENDPOINTS);
+});
+
+await test('429/504 endpoint cools down and is skipped on the next request', async () => {
+  reset();
+  responder = (q, url) => (url === OVERPASS_ENDPOINTS[0] ? 504 : overpassFixture());
+  await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.deepEqual(calls.map((c) => c.url), OVERPASS_ENDPOINTS.slice(0, 2));
+  clearCache(); calls = [];
+  responder = (q, url) => (url === OVERPASS_ENDPOINTS[1] ? 429 : overpassFixture());
+  await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  // endpoint 0 still cooling -> skipped; 1 now 429 -> cooling; 2 answers
+  assert.deepEqual(calls.map((c) => c.url), OVERPASS_ENDPOINTS.slice(1));
+  clearCache(); calls = [];
+  responder = () => overpassFixture();
+  await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.deepEqual(calls.map((c) => c.url), [OVERPASS_ENDPOINTS[2]]);
+});
+
+await test('all endpoints cooling -> still tried', async () => {
+  reset();
+  responder = () => 429;
+  await assert.rejects(findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 }), /Couldn't reach/);
+  calls = [];
+  responder = () => overpassFixture();
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.equal(res.places.length, 3);
+  assert.equal(calls.length, 1);
+});
+
+await test('runtime-error remark -> next endpoint, not cached', async () => {
+  reset();
+  responder = (q, url) => (url === OVERPASS_ENDPOINTS[0]
+    ? { elements: overpassFixture().slice(0, 1), remark: 'runtime error: Query timed out in "query" at line 3 after 26 seconds.' }
+    : overpassFixture());
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.equal(res.places.length, 3);
+  assert.equal(calls.length, 2);
+  reset();
+  responder = () => ({ elements: [], remark: 'runtime error: out of memory' });
+  await assert.rejects(findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 }), /Couldn't reach/);
+  calls = [];
+  responder = () => overpassFixture();
+  await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.equal(calls.length, 1); // failure was not cached
+});
+
+await test('overall deadline -> friendly error; caller abort -> AbortError', async () => {
+  reset();
+  responder = () => HANG;
+  const t0 = Date.now();
+  await assert.rejects(findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20, deadlineMs: 50 }), /Couldn't reach the map data server/);
+  assert.ok(Date.now() - t0 < 2000);
+  reset();
+  const ac = new AbortController();
+  setTimeout(() => ac.abort(), 20);
+  await assert.rejects(findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20, signal: ac.signal, deadlineMs: 5000 }), (e) => e.name === 'AbortError');
 });
 
 await test('all endpoints fail -> friendly error', async () => {
-  clearCache(); calls = [];
+  reset();
   responder = () => 504;
   await assert.rejects(findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 }), /Couldn't reach the map data server/);
   assert.equal(calls.length, 3);
 });
 
 await test('abort signal respected', async () => {
-  clearCache(); calls = [];
+  reset();
   responder = () => overpassFixture();
   const ac = new AbortController(); ac.abort();
   await assert.rejects(findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20, signal: ac.signal }), (e) => e.name === 'AbortError');
@@ -224,13 +381,17 @@ await test('sellsSpirits rules', () => {
   assert.equal(sellsSpirits({ shop: 'wine', 'drink:spirits': 'retail' }, 'NL'), true);
   assert.equal(sellsSpirits({ shop: 'beverages', 'drink:spirits': 'yes' }, 'NL'), true);
   assert.equal(sellsSpirits({ shop: 'supermarket' }, 'UK'), true);
-  assert.equal(sellsSpirits({ shop: 'wine' }, 'UK'), true);
+  assert.equal(sellsSpirits({ shop: 'wine' }, 'UK'), false);
+  assert.equal(sellsSpirits({ shop: 'wine', 'drink:spirits': 'yes' }, 'UK'), true);
+  assert.equal(sellsSpirits({ shop: 'alcohol' }, 'UK'), true);
+  assert.equal(sellsSpirits({ shop: 'newsagent', 'drink:beer': 'yes' }, 'UK'), false);
+  assert.equal(sellsSpirits({ shop: 'newsagent', 'drink:spirits': 'retail' }, 'UK'), true);
   assert.equal(sellsSpirits({ shop: 'alcohol', 'drink:spirits': 'no' }, 'NL'), false);
   assert.equal(sellsSpirits({ shop: 'convenience', 'drink:spirits': 'no' }, 'UK'), false);
 });
 
-await test('spiritsOnly NL: supermarkets/wine excluded, slijterij kept; cache shared', async () => {
-  clearCache(); calls = [];
+await test('spiritsOnly NL: supermarkets/wine/fuel excluded, slijterij kept; narrow query, own cache', async () => {
+  reset();
   const open = 'Mo-Su 08:00-24:00';
   responder = () => [
     { type: 'node', id: 101, ...off(100, 0), tags: { shop: 'supermarket', name: 'AH', opening_hours: open } },
@@ -239,33 +400,56 @@ await test('spiritsOnly NL: supermarkets/wine excluded, slijterij kept; cache sh
     { type: 'node', id: 104, ...off(400, 0), tags: { shop: 'wine', name: 'Wijnhuis', opening_hours: open } },
     { type: 'node', id: 105, ...off(500, 0), tags: { shop: 'beverages', 'drink:spirits': 'yes', name: 'Drankenhandel', opening_hours: open } },
     { type: 'node', id: 106, ...off(600, 0), tags: { shop: 'alcohol', 'drink:spirits': 'no', name: 'Bierwinkel', opening_hours: open } },
+    { type: 'node', id: 107, ...off(700, 0), tags: { shop: 'alcohol', amenity: 'fuel', name: 'Tankstation', opening_hours: open } },
   ];
   const all = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
-  assert.equal(all.places.length, 6);
+  assert.equal(all.places.length, 6); // fuel station dropped in NL
+  assert.ok(!all.places.some((p) => p.name === 'Tankstation'));
+  assert.ok(calls[0].query.includes('supermarket'));
   const sp = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20, spiritsOnly: true });
   assert.deepEqual(sp.places.map((p) => p.name), ['Gall & Gall', 'Drankenhandel']);
   assert.equal(sp.places[0].kind, 'Slijterij');
-  assert.equal(calls.length, 1); // cache reused between spiritsOnly false/true
-  const again = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
-  assert.equal(again.places.length, 6);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2); // separate narrow query + cache entry
+  assert.ok(!calls[1].query.includes('supermarket'));
+  assert.ok(calls[1].query.includes('drink:spirits'));
+  await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20, spiritsOnly: true });
+  assert.equal(calls.length, 2); // both cached
 });
 
-await test('spiritsOnly UK: supermarket/convenience/wine kept, drink:spirits=no excluded', async () => {
-  clearCache(); calls = [];
+await test('UK: petrol-station shops kept; newsagents with drink tags included', async () => {
+  reset();
+  responder = () => [
+    { type: 'node', id: 211, ...offAt(LDN, 100, 0), tags: { shop: 'convenience', amenity: 'fuel', name: 'BP', opening_hours: '24/7' } },
+    { type: 'node', id: 212, ...offAt(LDN, 200, 0), tags: { shop: 'newsagent', 'drink:beer': 'yes', name: 'News & Booze', opening_hours: '24/7' } },
+    { type: 'node', id: 213, ...offAt(LDN, 300, 0), tags: { shop: 'newsagent', name: 'Just papers', opening_hours: '24/7' } },
+    { type: 'node', id: 214, ...offAt(LDN, 400, 0), tags: { shop: 'kiosk', 'drink:spirits': 'yes', name: 'Kiosk', opening_hours: '24/7' } },
+  ];
+  const res = await findOpenPlaces({ ...LDN, mode: 'alcohol', now: WED_20 });
+  assert.deepEqual(res.places.map((p) => p.name), ['BP', 'News & Booze', 'Kiosk']);
+  assert.equal(res.places[1].kind, 'Newsagent');
+  assert.ok(calls[0].query.includes('newsagent'));
+  const sp = await findOpenPlaces({ ...LDN, mode: 'alcohol', now: WED_20, spiritsOnly: true });
+  assert.deepEqual(sp.places.map((p) => p.name), ['BP', 'Kiosk']);
+  assert.equal(calls.length, 1); // UK spiritsOnly shares the query
+});
+
+await test('spiritsOnly UK: supermarket/convenience kept, plain wine shop and drink:spirits=no excluded', async () => {
+  reset();
   responder = () => [
     { type: 'node', id: 201, ...offAt(LDN, 100, 0), tags: { shop: 'supermarket', name: 'Tesco', opening_hours: '24/7' } },
     { type: 'node', id: 202, ...offAt(LDN, 200, 0), tags: { shop: 'convenience', name: 'Costcutter', opening_hours: '24/7' } },
     { type: 'node', id: 203, ...offAt(LDN, 300, 0), tags: { shop: 'wine', name: 'Majestic', opening_hours: '24/7' } },
     { type: 'node', id: 204, ...offAt(LDN, 400, 0), tags: { shop: 'convenience', 'drink:spirits': 'no', name: 'Beer only', opening_hours: '24/7' } },
+    { type: 'node', id: 205, ...offAt(LDN, 500, 0), tags: { shop: 'wine', 'drink:spirits': 'yes', name: 'Whisky Exchange', opening_hours: '24/7' } },
   ];
   const res = await findOpenPlaces({ ...LDN, mode: 'alcohol', now: WED_20, spiritsOnly: true });
   assert.equal(res.country, 'UK');
-  assert.deepEqual(res.places.map((p) => p.name), ['Tesco', 'Costcutter', 'Majestic']);
+  assert.deepEqual(res.places.map((p) => p.name), ['Tesco', 'Costcutter', 'Whisky Exchange']);
 });
 
 await test('spiritsOnly: radius expands past nearby NL supermarkets', async () => {
-  clearCache(); calls = [];
+  reset();
   const fixture = [
     { type: 'node', id: 301, ...off(200, 0), tags: { shop: 'supermarket', name: 'AH', opening_hours: '24/7' } },
     { type: 'node', id: 302, ...off(800, 0), tags: { shop: 'convenience', name: 'Spar', opening_hours: '24/7' } },
@@ -276,14 +460,14 @@ await test('spiritsOnly: radius expands past nearby NL supermarkets', async () =
   assert.deepEqual(calls.map((c) => radiusOf(c.query)), [1500, 5000]);
   assert.equal(res.radiusUsed, 5000);
   assert.deepEqual(res.places.map((p) => p.name), ['Slijterij Oost']);
-  // Without the flag the 1500 m result (cached) is used.
+  // Without the flag the broad query finds the 1500 m supermarket.
   const plain = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
   assert.equal(plain.radiusUsed, 1500);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 });
 
 await test('spiritsOnly ignored in cannabis mode', async () => {
-  clearCache(); calls = [];
+  reset();
   responder = () => overpassFixture();
   const res = await findOpenPlaces({ ...AMS, mode: 'cannabis', now: WED_20, spiritsOnly: true });
   assert.deepEqual(res.places.map((p) => p.name), ['The Bulldog', 'Coffeeshop Smokey']);
