@@ -734,7 +734,12 @@ function hoursAt(value, lat, lon, now, country) {
   const v = value.trim();
   if (!v) return UNKNOWN_HOURS;
   const sun = SUN_RE.test(v);
-  const key = hoursKey(v, lat, lon, country, sun);
+  return hoursFor(v, hoursKey(v, lat, lon, country, sun), lat, lon, now, country, sun);
+}
+
+/** hoursAt() for a trimmed, non-empty value whose memo key is already known. */
+function hoursFor(v, key, lat, lon, now, country, sun) {
+  if (!ohLib) return UNKNOWN_HOURS;
   const t = now.getTime();
   if (evalMemo.t !== t) evalMemo = { t, map: new Map() };
   const hit = evalMemo.map.get(key);
@@ -743,14 +748,25 @@ function hoursAt(value, lat, lon, now, country) {
   if (!oh) return UNKNOWN_HOURS;
   let r = UNKNOWN_HOURS;
   try {
-    if (!oh.getUnknown(now)) {
-      const open = !!oh.getState(now);
+    // One iterator for unknown/state/next change: oh.getUnknown/getState/getNextChange each
+    // build their own (the library's getNextChange is exactly this loop).
+    const it = oh.getIterator(now);
+    const unknown = it.getUnknown();
+    if (!unknown) {
+      const open = !!it.getState();
       let closesAt = null;
       if (open) {
         // Always bound the search: open-ended rules like "Mo-Su,PH 00:00+" make an unbounded
         // getNextChange loop forever (froze the page in Manchester, 2026-12-14).
-        const next = oh.getNextChange(now, new Date(now.getTime() + NEXT_CHANGE_LIMIT_MS));
-        if (next instanceof Date && !isNaN(next)) closesAt = next;
+        const limit = new Date(t + NEXT_CHANGE_LIMIT_MS);
+        const state = it.getState();
+        while (it.advance(limit)) {
+          if (it.getState() !== state || it.getUnknown() !== unknown) {
+            const next = it.getDate();
+            if (next instanceof Date && !isNaN(next)) closesAt = next;
+            break;
+          }
+        }
       }
       r = { known: true, open, closesAt };
     }
@@ -852,14 +868,42 @@ export function toPlaces(elements, opts) {
   return shapePlaces(elements, opts, null);
 }
 
+// Per element: what depends only on the element's own position and opening_hours (country,
+// opening-hours memo key — polygon tests and German-state lookups). Tiles and cached Overpass
+// responses are reused across searches; the entry is checked against tags/coordinates anyway.
+const elFacts = new WeakMap(); // element -> { tags, oh, lat, lon, country, hv, sun, hkey }
+
+function factsOf(el, t, plat, plon) {
+  let f = elFacts.get(el);
+  if (f && f.tags === t && f.oh === t.opening_hours && f.lat === plat && f.lon === plon) return f;
+  const country = countryOf(plat, plon);
+  const oh = t.opening_hours;
+  const hv = typeof oh === 'string' ? oh.trim() : '';
+  const sun = hv ? SUN_RE.test(hv) : false;
+  f = { tags: t, oh, lat: plat, lon: plon, country, hv, sun, hkey: hv ? hoursKey(hv, plat, plon, country, sun) : null };
+  elFacts.set(el, f);
+  return f;
+}
+
 /**
  * toPlaces() core. `keep(hours)`, if given, drops a place before its object is built
- * (findOpenPlaces only wants open ones; most places are closed at night).
+ * (findOpenPlaces only wants open ones; most places are closed at night). `memo` (Map,
+ * optional) carries results between calls with the same options except a larger
+ * maxDistance (findOpenPlaces' radius steps): element -> place object, or its id if dropped.
  */
-function shapePlaces(elements, { lat, lon, mode, now = new Date(), spiritsOnly = false, maxDistance = Infinity }, keep) {
+function shapePlaces(elements, { lat, lon, mode, now = new Date(), spiritsOnly = false, maxDistance = Infinity }, keep, memo = null) {
   const seen = new Set();
   const out = [];
   for (const el of elements || []) {
+    // Shaped in an earlier (narrower) step: the place, or its id string if it was dropped.
+    const prev = memo ? memo.get(el) : undefined;
+    if (prev !== undefined) {
+      const id = typeof prev === 'string' ? prev : prev.id;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (typeof prev !== 'string') out.push(prev);
+      continue;
+    }
     try {
       const t = el.tags || {};
       if (!matchesMode(mode, t)) continue;
@@ -871,14 +915,16 @@ function shapePlaces(elements, { lat, lon, mode, now = new Date(), spiritsOnly =
       const [plat, plon] = c;
       const distance = haversine(lat, lon, plat, plon);
       if (distance > maxDistance) continue; // don't pay for opening-hours evaluation out of range
-      const country = countryOf(plat, plon);
+      if (memo) memo.set(el, id); // dropped unless replaced below
+      const f = factsOf(el, t, plat, plon);
+      const country = f.country;
       // NL Alcoholwet: no alcohol sales at petrol stations.
       if (mode === 'alcohol' && country === 'NL' && t.amenity === 'fuel') continue;
       if (spiritsOnly && mode === 'alcohol' && !sellsSpirits(t, country)) continue;
-      const hours = hoursAt(t.opening_hours, plat, plon, now, country);
+      const hours = f.hv ? hoursFor(f.hv, f.hkey, plat, plon, now, country, f.sun) : UNKNOWN_HOURS;
       if (keep && !keep(hours)) continue;
       const kind = kindOf(t, country, mode);
-      out.push({
+      const place = {
         id,
         name: t.name || t.brand || kind,
         lat: plat,
@@ -895,9 +941,11 @@ function shapePlaces(elements, { lat, lon, mode, now = new Date(), spiritsOnly =
         // 'osm', or the open dataset a tile's extra element came from ('overture': location
         // only, never opening hours, so such places are always hoursKnown=false).
         source: OSM_TYPES.has(el.type) ? 'osm' : String(t.source || el.type),
-      });
+      };
+      if (memo) memo.set(el, place);
+      out.push(place);
     } catch {
-      // Skip malformed element.
+      if (memo) memo.delete(el); // malformed: same outcome when retried
     }
   }
   return out;
@@ -992,6 +1040,7 @@ export async function findOpenPlaces({
       places, radiusUsed, country, source, dataDate: source === 'tiles' ? meta.generated : null,
     });
     let radiusUsed = RADII[RADII.length - 1];
+    const shaped = new Map(); // element -> place | id of a dropped one, reused by the next (wider) radius step
     for (const radius of RADII) {
       let elements = null;
       if (source === 'tiles') {
@@ -1004,7 +1053,7 @@ export async function findOpenPlaces({
       }
       if (!elements) elements = await fetchElements(mode, variant, lat, lon, radius, ctrl.signal);
       if (!ohLib) await withSignal(libP, ctrl.signal);
-      let places = shapePlaces(elements, { lat, lon, mode, now, spiritsOnly, maxDistance: radius * 1.05 }, keepHours);
+      let places = shapePlaces(elements, { lat, lon, mode, now, spiritsOnly, maxDistance: radius * 1.05 }, keepHours, shaped);
       if (mode === 'cannabis') places = places.filter((p) => p.country === 'NL');
       if (places.some((p) => p.hoursKnown)) return done(rankPlaces(places), radius);
       if (places.length) unknownOnly = done(rankPlaces(places), radius);
