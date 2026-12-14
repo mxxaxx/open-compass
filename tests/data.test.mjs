@@ -4,7 +4,7 @@ process.env.TZ = "Europe/Amsterdam";
 import assert from 'node:assert/strict';
 import { haversine, bearing, formatDistance, pointInPolygon } from '../geo.js';
 import {
-  MODES, countryOf, ukStateOf, buildQuery, evaluateHours, findOpenPlaces, clearCache, RADII, sellsSpirits,
+  MODES, countryOf, ukStateOf, deStateOf, buildQuery, evaluateHours, findOpenPlaces, clearCache, RADII, sellsSpirits,
   nearNL, resetEndpoints, queryVariant, OVERPASS_ENDPOINTS, matchesQuery, tileKeysFor,
   loadHoursLib, hoursLibReady, hoursKey, clearHoursMemo, toPlaces, prefetch, rankPlaces,
 } from '../data.js';
@@ -47,12 +47,12 @@ let calls = [];
 let responder = (body) => overpassFixture();
 const HANG = Symbol('hang');
 // Static tiles (GET, no body): served by `tileServer(name)` where name is the path after
-// '/tiles/' (e.g. 'meta.json', '209_19.json'). Default: no tiles deployed (404).
+// '/tiles/' (e.g. 'meta.json', '209_19.json', 'club/209_19.json'). Default: no tiles deployed (404).
 let tileCalls = [];
 let tileServer = () => 404;
 const fetchTile = async (url) => {
   const href = String(url);
-  const m = /\/tiles\/([^/?#]+)$/.exec(href);
+  const m = /\/tiles\/((?:[a-z]+\/)?[^/?#]+)$/.exec(href);
   assert.ok(m, `unexpected GET ${href}`);
   tileCalls.push(m[1]);
   const r = tileServer(m[1]);
@@ -111,7 +111,7 @@ await test('countryOf', () => {
   assert.equal(countryOf(51.5, -0.12), 'UK');
   assert.equal(countryOf(54.6, -5.93), 'UK'); // Belfast
   assert.equal(countryOf(48.85, 2.35), null); // Paris
-  assert.equal(countryOf(52.52, 13.4), null); // Berlin
+  assert.equal(countryOf(52.52, 13.4), 'DE'); // Berlin
   // NL polygon incl. Wadden islands, Zeeland and Limburg
   for (const [n, la, lo] of [['Texel', 53.05, 4.8], ['Terschelling', 53.4, 5.3], ['Schiermonnikoog', 53.48, 6.2],
     ['Vlissingen', 51.44, 3.57], ['Cadzand', 51.37, 3.40], ['Maastricht', 50.85, 5.69], ['Venlo', 51.37, 6.17],
@@ -119,8 +119,33 @@ await test('countryOf', () => {
     assert.equal(countryOf(la, lo), 'NL', n);
   }
   // Neighbours inside the old NL box are not NL
-  for (const [n, la, lo] of [['Brussels', 50.85, 4.35], ['Antwerp', 51.22, 4.40], ['Cologne', 50.94, 6.96],
-    ['Aachen', 50.78, 6.08], ['Düsseldorf', 51.23, 6.78]]) {
+  for (const [n, la, lo] of [['Brussels', 50.85, 4.35], ['Antwerp', 51.22, 4.40], ['Liège', 50.63, 5.57],
+    ['Eupen', 50.63, 6.03]]) {
+    assert.equal(countryOf(la, lo), null, n);
+  }
+  // Germany: whole country incl. islands and the NL/BE/LU/FR/CH/AT/CZ/PL/DK borders
+  for (const [n, la, lo] of [['Berlin', 52.52, 13.40], ['Munich', 48.14, 11.58], ['Cologne', 50.94, 6.96],
+    ['Aachen', 50.776, 6.084], ['Hamburg', 53.55, 9.99], ['Düsseldorf', 51.23, 6.78], ['Kleve', 51.79, 6.14],
+    ['Gronau', 52.21, 7.02], ['Nordhorn', 52.43, 7.07], ['Emden', 53.37, 7.21], ['Borkum', 53.59, 6.70],
+    ['Sylt', 54.9, 8.31], ['Flensburg', 54.78, 9.43], ['Helgoland', 54.18, 7.89], ['Rügen', 54.42, 13.43],
+    ['Usedom', 53.95, 14.1], ['Frankfurt (Oder)', 52.35, 14.55], ['Görlitz', 51.15, 14.99], ['Zittau', 50.9, 14.81],
+    ['Dresden', 51.05, 13.74], ['Passau', 48.57, 13.43], ['Freilassing', 47.84, 12.976], ['Garmisch', 47.49, 11.1],
+    ['Oberstdorf', 47.41, 10.28], ['Lindau', 47.55, 9.68], ['Konstanz', 47.66, 9.18], ['Freiburg', 47.99, 7.85],
+    ['Kehl', 48.573, 7.815], ['Karlsruhe', 49.01, 8.4], ['Saarbrücken', 49.23, 7.0], ['Trier', 49.75, 6.64],
+    ['Monschau', 50.56, 6.24]]) {
+    assert.equal(countryOf(la, lo), 'DE', n);
+  }
+  // NL keeps priority on the NL/DE border; neighbours of Germany are not DE
+  for (const [n, la, lo] of [['Venlo', 51.37, 6.17], ['Enschede', 52.22, 6.89], ['Maastricht', 50.85, 5.69],
+    ['Kerkrade', 50.866, 6.07], ['Vaals', 50.77, 6.02], ['Delfzijl', 53.33, 6.93], ['Rottumeroog', 53.54, 6.57]]) {
+    assert.equal(countryOf(la, lo), 'NL', n);
+  }
+  for (const [n, la, lo] of [['Strasbourg', 48.58, 7.75], ['Basel', 47.56, 7.59], ['Salzburg', 47.80, 13.04],
+    ['Schaffhausen', 47.697, 8.635], ['Zürich', 47.37, 8.54], ['Bregenz', 47.50, 9.75], ['Kufstein', 47.583, 12.17],
+    ['Innsbruck', 47.26, 11.39], ['Luxembourg', 49.61, 6.13], ['Metz', 49.12, 6.18], ['Forbach', 49.19, 6.9],
+    ['Wissembourg', 49.04, 7.94], ['St. Vith', 50.28, 6.12], ['Prague', 50.08, 14.43], ['Cheb', 50.08, 12.37],
+    ['Zgorzelec', 51.15, 15.01], ['Słubice', 52.35, 14.57], ['Szczecin', 53.43, 14.55], ['Padborg', 54.83, 9.36],
+    ['Sønderborg', 54.91, 9.79], ['Copenhagen', 55.68, 12.57], ['Vienna', 48.2, 16.37]]) {
     assert.equal(countryOf(la, lo), null, n);
   }
   // Northern Ireland is UK, Republic of Ireland is not
@@ -197,6 +222,9 @@ await test('buildQuery shape', () => {
   assert.ok(!buildQuery('alcohol', 52.37, 4.89, 1500, { country: 'NL' }).includes('newsagent'));
   assert.equal(queryVariant('alcohol', 'NL', true), 'nl-spirits');
   assert.equal(queryVariant('alcohol', 'UK', true), 'uk');
+  assert.equal(queryVariant('alcohol', 'DE', false), 'uk'); // Kioske / Spätis tagged drink:*
+  assert.equal(queryVariant('alcohol', 'DE', true), 'uk');
+  assert.equal(queryVariant('alcohol', null, false), 'base');
   assert.equal(queryVariant('cannabis', 'NL', true), 'base');
   const c = buildQuery('cannabis', 52.3731, 4.8926, 5000);
   assert.equal((c.match(/around:5000/g) || []).length, 4);
@@ -496,6 +524,10 @@ await test('sellsSpirits rules', () => {
   assert.equal(sellsSpirits({ shop: 'wine', 'drink:spirits': 'retail' }, 'NL'), true);
   assert.equal(sellsSpirits({ shop: 'beverages', 'drink:spirits': 'yes' }, 'NL'), true);
   assert.equal(sellsSpirits({ shop: 'supermarket' }, 'UK'), true);
+  assert.equal(sellsSpirits({ shop: 'supermarket' }, 'DE'), true); // German supermarkets sell spirits
+  assert.equal(sellsSpirits({ shop: 'convenience' }, 'DE'), true);
+  assert.equal(sellsSpirits({ shop: 'kiosk', 'drink:beer': 'yes' }, 'DE'), false);
+  assert.equal(sellsSpirits({ shop: 'supermarket', 'drink:spirits': 'no' }, 'DE'), false);
   assert.equal(sellsSpirits({ shop: 'wine' }, 'UK'), false);
   assert.equal(sellsSpirits({ shop: 'wine', 'drink:spirits': 'yes' }, 'UK'), true);
   assert.equal(sellsSpirits({ shop: 'alcohol' }, 'UK'), true);
@@ -591,6 +623,26 @@ await test('spiritsOnly ignored in cannabis mode', async () => {
 // ---- static tiles ------------------------------------------------------------
 const tkey = (lat, lon) => `${Math.floor(lat / 0.25)}_${Math.floor(lon / 0.25)}`;
 const GENERATED = '2026-12-14T03:40:00Z';
+const MODE_VARIANTS = { alcohol: ['base', 'uk', 'nl-spirits'], cannabis: ['base'], bar: ['base'], club: ['base'] };
+/**
+ * Like serveTiles, plus per-mode tiles (build_tiles.py write_mode_tiles): 'mode/key.json' with
+ * the elements any variant of that mode matches, and meta.modes listing their keys.
+ */
+function serveModeTiles(elements) {
+  const all = serveTiles(elements);
+  const meta = { ...all('meta.json'), modes: {} };
+  const byPath = new Map();
+  for (const key of meta.tiles) {
+    for (const [mode, variants] of Object.entries(MODE_VARIANTS)) {
+      const els = all(`${key}.json`).elements.filter((e) => variants.some((v) => matchesQuery(e.tags, mode, v)));
+      if (!els.length) continue;
+      (meta.modes[mode] ||= []).push(key);
+      byPath.set(`${mode}/${key}.json`, { elements: els });
+    }
+  }
+  return (name) => (name === 'meta.json' ? meta : name.includes('/') ? byPath.get(name) || 404 : all(name));
+}
+
 /** Serve `elements` as tiles: each goes in the tile containing its (center) point. */
 function serveTiles(elements, extraTiles = []) {
   const byKey = new Map(extraTiles.map((k) => [k, []]));
@@ -913,13 +965,15 @@ await test('tiles: radius cut matches haversine exactly (bbox prefilter never dr
   assert.deepEqual(can.places, []);
 });
 
-await test('hoursKey: region part unchanged (NL / UK nations / border guesses)', () => {
+await test('hoursKey: region part (NL / UK nations / German states / border guesses)', () => {
   assert.equal(hoursKey('24/7', 52.37, 4.89), 'nl||24/7');
   assert.equal(hoursKey('24/7', 51.5, -0.12), 'gb|England|24/7');
   assert.equal(hoursKey('24/7', 55.95, -3.19), 'gb|Scotland|24/7');
   assert.equal(hoursKey('24/7', 54.6, -5.93), 'gb|Northern Ireland|24/7');
   assert.equal(hoursKey('24/7', 50.85, 4.35), 'be||24/7'); // Brussels
-  assert.equal(hoursKey('24/7', 50.94, 6.96), 'de||24/7'); // Cologne
+  assert.equal(hoursKey('24/7', 50.94, 6.96), 'de|Nordrhein-Westfalen|24/7'); // Cologne
+  assert.equal(hoursKey('24/7', 52.52, 13.40), 'de|Berlin|24/7');
+  assert.equal(hoursKey('24/7', 47.56, 7.59), 'de||24/7'); // Basel (outside DE: border guess)
   assert.equal(hoursKey('24/7', 53.35, -6.26), 'ie||24/7'); // Dublin
   assert.equal(hoursKey('sunrise-sunset', 52.37, 4.89), 'nl||sunrise-sunset|52.35,4.90');
 });
@@ -969,6 +1023,77 @@ function nightFixture(o = AMS) {
 }
 // Sat 2026-12-19 02:00 Amsterdam
 const SAT_02 = new Date('2026-12-19T01:00:00Z');
+
+await test('per-mode tiles: only the mode\'s tiles are fetched; same places as all-mode tiles', async () => {
+  const els = [...overpassFixture(), ...nightFixture(), ...nightFixture(LDN)];
+  const cases = [
+    [AMS, 'alcohol', WED_20, false], [AMS, 'alcohol', WED_20, true], [AMS, 'cannabis', WED_20, false],
+    [AMS, 'bar', SAT_02, false], [AMS, 'club', SAT_02, false], [LDN, 'club', SAT_02, false],
+    [LDN, 'alcohol', SAT_02, false], [AMS, 'club', new Date('2026-12-15T22:00:00Z'), false],
+  ];
+  for (const [pos, mode, now, spiritsOnly] of cases) {
+    reset();
+    tileServer = serveTiles(els);
+    const old = await findOpenPlaces({ ...pos, mode, now, spiritsOnly });
+    reset();
+    tileServer = serveModeTiles(els);
+    const res = await findOpenPlaces({ ...pos, mode, now, spiritsOnly });
+    assert.equal(res.source, 'tiles');
+    assert.equal(calls.length, 0);
+    assert.deepEqual(res.places, old.places, `${mode} ${JSON.stringify(pos)}`);
+    assert.equal(res.radiusUsed, old.radiusUsed);
+    assert.ok(tileCalls.length > 1, JSON.stringify(tileCalls));
+    for (const t of tileCalls) assert.ok(t === 'meta.json' || t.startsWith(`${mode}/`), `${mode}: ${t}`);
+  }
+  // Keys with no element for the mode are not requested at all.
+  reset();
+  tileServer = serveModeTiles(nightFixture());
+  await findOpenPlaces({ ...AMS, mode: 'alcohol', now: SAT_02 });
+  assert.ok(tileCalls.every((t) => t === 'meta.json' || t.startsWith('alcohol/')), JSON.stringify(tileCalls));
+  assert.deepEqual(tileCalls, ['meta.json', 'alcohol/209_19.json']);
+});
+
+await test('per-mode tiles: missing per-mode file -> all-mode tile (memoised), not Overpass', async () => {
+  reset();
+  const modeTiles = serveModeTiles([...overpassFixture(), ...nightFixture()]);
+  tileServer = (name) => (name.includes('/') ? 404 : modeTiles(name)); // meta copied, mode dirs not
+  const res = await findOpenPlaces({ ...AMS, mode: 'club', now: SAT_02 });
+  assert.equal(res.source, 'tiles');
+  assert.equal(calls.length, 0);
+  assert.deepEqual(res.places.map((p) => p.name), ['Club Nacht', 'Club Week']);
+  assert.deepEqual(tileCalls, ['meta.json', 'club/209_19.json', '209_19.json']);
+  await findOpenPlaces({ ...AMS, mode: 'club', now: SAT_02 });
+  assert.equal(tileCalls.length, 3);
+  // Both missing -> Overpass, as before.
+  reset();
+  tileServer = (name) => (name === 'meta.json' ? modeTiles(name) : 404);
+  responder = () => nightFixture();
+  const ov = await findOpenPlaces({ ...AMS, mode: 'club', now: SAT_02 });
+  assert.equal(ov.source, 'overpass');
+  responder = () => overpassFixture();
+});
+
+await test('prefetch with per-mode tiles: warms the mode\'s tiles; no mode -> only meta.json', async () => {
+  reset();
+  tileServer = serveModeTiles([...overpassFixture(), ...nightFixture()]);
+  prefetch(AMS.lat, AMS.lon, 'club');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(tileCalls, ['meta.json', 'club/209_19.json']);
+  const res = await findOpenPlaces({ ...AMS, mode: 'club', now: SAT_02 });
+  assert.equal(res.places.length, 2);
+  assert.deepEqual(tileCalls, ['meta.json', 'club/209_19.json']);
+  reset();
+  tileServer = serveModeTiles(overpassFixture());
+  prefetch(AMS.lat, AMS.lon);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(tileCalls, ['meta.json']);
+  // Old tiles (no meta.modes): all-mode tiles, with or without a mode.
+  reset();
+  tileServer = serveTiles(overpassFixture());
+  prefetch(AMS.lat, AMS.lon, 'club');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(tileCalls, ['meta.json', '209_19.json']);
+});
 
 await test('bar mode (tiles): bars/pubs/biergartens only, no access=private, past-midnight hours', async () => {
   reset();
@@ -1043,11 +1168,109 @@ await test('tiles: extra (Overture) places are hours-unknown, source overture, i
   assert.deepEqual(ex.places.map((x) => x.id), ['node/9101']);
 });
 
+// ---- Germany -----------------------------------------------------------------
+const BER = { lat: 52.52, lon: 13.405 }; // Alexanderplatz
+const MUC = { lat: 48.137, lon: 11.575 }; // Marienplatz
+
+await test('deStateOf: city states and nearest-town states', () => {
+  for (const [st, la, lo] of [['Berlin', 52.52, 13.40], ['Hamburg', 53.55, 9.99], ['Bremen', 53.08, 8.80],
+    ['Bremen', 53.55, 8.58], ['Bayern', 48.14, 11.58], ['Bayern', 49.45, 11.08], ['Nordrhein-Westfalen', 50.94, 6.96],
+    ['Nordrhein-Westfalen', 50.776, 6.084], ['Baden-Württemberg', 48.78, 9.18], ['Hessen', 50.11, 8.68],
+    ['Rheinland-Pfalz', 50.0, 8.27], ['Saarland', 49.23, 7.0], ['Niedersachsen', 52.37, 9.73],
+    ['Schleswig-Holstein', 54.32, 10.13], ['Mecklenburg-Vorpommern', 54.09, 12.1], ['Brandenburg', 52.4, 13.06],
+    ['Sachsen', 51.05, 13.74], ['Sachsen-Anhalt', 52.13, 11.62], ['Thüringen', 50.98, 11.03]]) {
+    assert.equal(deStateOf(la, lo), st, `${la},${lo}`);
+  }
+  // Memoised per ~2 km cell, evaluated at the cell centre: lookup order doesn't matter.
+  assert.equal(deStateOf(51.3401, 12.3701), deStateOf(51.34, 12.37));
+});
+
+await test('Germany: public holidays per state (PH off)', () => {
+  const v = 'Mo-Sa 08:00-20:00; PH off';
+  const at = (iso, [la, lo]) => evaluateHours(v, la, lo, new Date(iso));
+  const MUN = [48.14, 11.58], BERL = [52.52, 13.40], CGN = [50.94, 6.96], HH = [53.55, 9.99], DD = [51.05, 13.74];
+  // Fronleichnam, Thu 2026-06-04: Bayern / NRW, not Berlin / Hamburg.
+  for (const [c, open] of [[MUN, false], [CGN, false], [BERL, true], [HH, true]]) {
+    const r = at('2026-06-04T10:00:00Z', c);
+    assert.equal(r.known, true);
+    assert.equal(r.open, open, String(c));
+  }
+  // Reformationstag, Sat 2026-10-31: Hamburg / Sachsen, not Bayern / NRW.
+  for (const [c, open] of [[MUN, true], [CGN, true], [HH, false], [DD, false]]) {
+    assert.equal(at('2026-10-31T10:00:00Z', c).open, open, String(c));
+  }
+  // Tag der Deutschen Einheit, Sat 2026-10-03: everywhere. A normal Monday: open everywhere.
+  for (const c of [MUN, BERL, CGN, HH, DD]) {
+    assert.equal(at('2026-10-03T10:00:00Z', c).open, false, String(c));
+    assert.equal(at('2026-11-02T10:00:00Z', c).open, true, String(c));
+  }
+  // Heilige Drei Könige, Tue 2026-01-06: Bayern only (of these).
+  assert.equal(at('2026-01-06T10:00:00Z', MUN).open, false);
+  assert.equal(at('2026-01-06T10:00:00Z', BERL).open, true);
+});
+
+function germanFixture(o) {
+  const p = (m) => offAt(o, m.n || 0, m.e || 0);
+  return [
+    { type: 'node', id: 701, ...p({ n: 200 }), tags: { shop: 'supermarket', name: 'REWE', opening_hours: 'Mo-Sa 07:00-22:00; PH off' } },
+    { type: 'node', id: 702, ...p({ e: 150 }), tags: { shop: 'kiosk', name: 'Späti', 'drink:beer': 'yes', opening_hours: '24/7' } },
+    { type: 'node', id: 703, ...p({ n: -400 }), tags: { shop: 'alcohol', name: 'Spirituosen Müller', opening_hours: 'Mo-Sa 10:00-21:00' } },
+    { type: 'node', id: 704, ...p({ e: -300 }), tags: { shop: 'beverages', name: 'Getränkemarkt', opening_hours: 'Mo-Sa 08:00-21:00' } },
+    { type: 'node', id: 705, ...p({ n: 100 }), tags: { amenity: 'biergarten', name: 'Biergarten', opening_hours: 'Mo-Su 11:00-23:00' } },
+    { type: 'node', id: 706, ...p({ e: 500 }), tags: { amenity: 'nightclub', name: 'Berghain-ish', opening_hours: 'Fr 23:59-24:00, Sa 00:00-24:00, Su 00:00-12:00' } },
+  ];
+}
+
+await test('Germany (tiles): alcohol incl. Spätis, spirits at supermarkets, bars, clubs; no coffeeshops', async () => {
+  reset();
+  tileServer = serveModeTiles([...germanFixture(BER), ...germanFixture(MUC).map((e) => ({ ...e, id: e.id + 100 }))]);
+  // Wed 2026-12-16 19:00 Berlin: everything but the club is open.
+  let res = await findOpenPlaces({ ...BER, mode: 'alcohol', now: WED_20 });
+  assert.equal(res.source, 'tiles');
+  assert.equal(res.country, 'DE');
+  assert.equal(calls.length, 0);
+  assert.deepEqual(res.places.map((p) => p.name), ['Späti', 'REWE', 'Getränkemarkt', 'Spirituosen Müller']);
+  assert.ok(res.places.every((p) => p.country === 'DE'));
+  assert.equal(res.places.find((p) => p.name === 'Spirituosen Müller').kind, 'Liquor store');
+  assert.ok(tileCalls.every((t) => t === 'meta.json' || t.startsWith('alcohol/')), JSON.stringify(tileCalls));
+  // Hard liquor only: supermarkets and drinks shops count in Germany (unlike NL), the beer-only Späti doesn't.
+  res = await findOpenPlaces({ ...BER, mode: 'alcohol', now: WED_20, spiritsOnly: true });
+  assert.deepEqual(res.places.map((p) => p.name), ['REWE', 'Getränkemarkt', 'Spirituosen Müller']);
+  res = await findOpenPlaces({ ...MUC, mode: 'bar', now: WED_20 });
+  assert.deepEqual(res.places.map((p) => [p.name, p.kind]), [['Biergarten', 'Beer garden']]);
+  res = await findOpenPlaces({ ...BER, mode: 'club', now: new Date('2026-12-19T01:00:00Z') });
+  assert.deepEqual(res.places.map((p) => p.name), ['Berghain-ish']);
+  // Fronleichnam (Thu 2026-06-04): REWE (PH off) closed in Munich, open in Berlin.
+  const fron = new Date('2026-06-04T10:00:00Z');
+  res = await findOpenPlaces({ ...MUC, mode: 'alcohol', now: fron });
+  assert.ok(!res.places.some((p) => p.name === 'REWE'), JSON.stringify(res.places.map((p) => p.name)));
+  res = await findOpenPlaces({ ...BER, mode: 'alcohol', now: fron });
+  assert.ok(res.places.some((p) => p.name === 'REWE'));
+  // Coffeeshop mode: Germany has none; Berlin/Munich are far from NL -> no search at all.
+  reset();
+  res = await findOpenPlaces({ ...BER, mode: 'cannabis', now: WED_20 });
+  assert.deepEqual(res, { places: [], radiusUsed: 0, country: 'DE' });
+  assert.equal(tileCalls.length + calls.length, 0);
+});
+
+await test('Germany (Overpass fallback): UK-style query with kiosks', async () => {
+  reset();
+  responder = () => germanFixture(BER);
+  const res = await findOpenPlaces({ ...BER, mode: 'alcohol', now: WED_20 });
+  assert.equal(res.source, 'overpass');
+  assert.equal(res.country, 'DE');
+  assert.ok(calls[0].query.includes('newsagent|kiosk|deli'), calls[0].query);
+  assert.equal(res.places[0].name, 'Späti');
+  responder = () => overpassFixture();
+});
+
 await test('MODES exported', () => {
   assert.deepEqual(Object.keys(MODES), ['alcohol', 'cannabis', 'bar', 'club']);
   assert.deepEqual(Object.values(MODES).map((m) => m.label), ['Liquor store', 'Coffeeshop', 'Bar / pub', 'Club']);
-  assert.deepEqual(MODES.bar.countries, ['NL', 'UK']);
-  assert.deepEqual(MODES.club.countries, ['NL', 'UK']);
+  assert.deepEqual(MODES.alcohol.countries, ['NL', 'UK', 'DE']);
+  assert.deepEqual(MODES.bar.countries, ['NL', 'UK', 'DE']);
+  assert.deepEqual(MODES.club.countries, ['NL', 'UK', 'DE']);
+  assert.deepEqual(MODES.cannabis.countries, ['NL']);
 });
 
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

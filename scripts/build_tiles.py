@@ -12,6 +12,7 @@ import argparse
 import json
 import math
 import os
+import shutil
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -343,6 +344,57 @@ def tile_element(el):
     }
 
 
+# Per-mode tiles (TILES.md "Per-mode tiles"): tiles/<mode>/<key>.json hold only the elements a
+# mode can use, so e.g. club mode downloads a few nightclubs instead of every shop and pub.
+# Each is a superset of what data.js matchesQuery() selects for that mode in any variant.
+MODE_NAMES = ('alcohol', 'cannabis', 'bar', 'club')
+
+
+def modes_of(tags):
+    """Modes whose client filter can select an element with these (kept) tags."""
+    modes = []
+    shop = tags.get('shop')
+    if shop and ((shop in ALCOHOL_SHOPS and tags.get('alcohol') != 'no')
+                 or (shop in UK_SMALL_SHOPS and any(
+                     tags.get('drink:' + d) in DRINK_YES for d in ('beer', 'wine', 'spirits')))
+                 or tags.get('drink:spirits') in SPIRITS_YES):
+        modes.append('alcohol')
+    if (shop == 'cannabis' or tags.get('amenity') == 'coffeeshop'
+            or tags.get('cannabis') in CANNABIS_YES
+            or tags.get('cannabis:recreational') in CANNABIS_REC_YES):
+        modes.append('cannabis')
+    amenity = tags.get('amenity')
+    if amenity in ('bar', 'pub', 'biergarten'):
+        modes.append('bar')
+    if amenity == 'nightclub':
+        modes.append('club')
+    return modes
+
+
+def write_mode_tiles(tiles, out_dir):
+    """Write tiles/<mode>/<key>.json next to the all-mode tiles (`tiles`: key -> sorted elements).
+
+    Returns ({mode: [keys with at least one element]}, bytes written). Tiles with no element
+    for a mode are not written; meta.json lists the keys that exist per mode.
+    """
+    per_mode = {m: defaultdict(list) for m in MODE_NAMES}
+    for key, els in tiles.items():
+        for el in els:
+            for m in modes_of(el['tags']):
+                per_mode[m][key].append(el)
+    total_bytes = 0
+    for m, mtiles in per_mode.items():
+        mdir = os.path.join(out_dir, m)
+        shutil.rmtree(mdir, ignore_errors=True)
+        os.makedirs(mdir)
+        for key, els in mtiles.items():
+            data = json.dumps({'elements': els}, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+            with open(os.path.join(mdir, f'{key}.json'), 'wb') as f:
+                f.write(data)
+            total_bytes += len(data)
+    return {m: list(mtiles) for m, mtiles in per_mode.items()}, total_bytes
+
+
 def write_tiles(elements, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     # Remove stale tiles from a previous run.
@@ -361,6 +413,8 @@ def write_tiles(elements, out_dir):
         with open(os.path.join(out_dir, f'{key}.json'), 'wb') as f:
             f.write(data)
         total_bytes += len(data)
+    mode_keys, mode_bytes = write_mode_tiles(tiles, out_dir)
+    total_bytes += mode_bytes
 
     def sort_key(k):
         a, b = k.split('_')
@@ -372,6 +426,8 @@ def write_tiles(elements, out_dir):
         'tileSize': TILE_SIZE,
         'count': len(elements),
         'tiles': sorted(tiles, key=sort_key),
+        # Ignored by older clients, which keep reading the all-mode tiles.
+        'modes': {m: sorted(keys, key=sort_key) for m, keys in mode_keys.items()},
     }
     data = json.dumps(meta, separators=(',', ':'))
     with open(os.path.join(out_dir, 'meta.json'), 'w', encoding='utf-8') as f:

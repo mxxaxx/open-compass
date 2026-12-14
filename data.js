@@ -38,7 +38,7 @@ export const MODES = {
   alcohol: {
     id: 'alcohol',
     label: 'Liquor store',
-    countries: ['NL', 'UK'],
+    countries: ['NL', 'UK', 'DE'],
     filters: [F_BROAD],
   },
   cannabis: {
@@ -55,13 +55,13 @@ export const MODES = {
   bar: {
     id: 'bar',
     label: 'Bar / pub',
-    countries: ['NL', 'UK'],
+    countries: ['NL', 'UK', 'DE'],
     filters: [F_BARS],
   },
   club: {
     id: 'club',
     label: 'Club',
-    countries: ['NL', 'UK'],
+    countries: ['NL', 'UK', 'DE'],
     filters: [F_CLUBS],
   },
 };
@@ -85,6 +85,128 @@ export function nearNL(lat, lon) {
   return lat >= 50.45 && lat <= 54.0 && lon >= 2.9 && lon <= 7.55;
 }
 
+// Rough outline of Germany incl. North/Baltic Sea islands, [lon, lat]. The western edge follows
+// NL_POLY's eastern edge (countryOf() checks NL first), then Belgium, Luxembourg, France (Rhine),
+// Switzerland, Austria, Czechia, Poland (Oder/Neisse) and Denmark.
+export const DE_POLY = [
+  [6.01, 50.75], [6.07, 50.85], [6.08, 50.92], [5.87, 51.05], [6.08, 51.15], [6.17, 51.18], [6.07, 51.24],
+  [6.22, 51.36], [6.21, 51.51], [5.95, 51.73], [6.03, 51.83], [6.40, 51.83], [6.83, 51.97], [6.72, 52.12],
+  [7.07, 52.23], [7.03, 52.63], [7.08, 52.85], [7.23, 53.18], [7.20, 53.35], [6.55, 53.65], [7.70, 54.25],
+  [8.00, 54.95], [8.30, 55.10], [8.66, 54.91], [9.43, 54.82], [9.90, 54.84], [10.30, 54.55], [11.30, 54.65],
+  [12.40, 54.55], [13.40, 54.75], [14.30, 54.20], [14.22, 53.93], [14.40, 53.25], [14.13, 52.85], [14.60, 52.58],
+  [14.56, 52.30], [14.72, 52.05], [14.73, 51.55], [15.03, 51.28], [14.995, 51.15], [14.90, 50.95], [14.82, 50.87], [14.60, 50.98],
+  [14.35, 51.05], [14.25, 50.90], [13.90, 50.79], [13.55, 50.71], [13.20, 50.50], [12.95, 50.42], [12.50, 50.40],
+  [12.20, 50.32], [12.10, 50.25], [12.26, 50.06], [12.50, 49.98], [12.45, 49.75], [12.65, 49.43], [13.00, 49.30],
+  [13.40, 49.05], [13.84, 48.77], [13.73, 48.52], [13.45, 48.56], [13.00, 48.27], [12.82, 48.15], [12.85, 48.00],
+  [13.01, 47.85], [13.08, 47.68], [13.00, 47.47], [12.80, 47.55], [12.50, 47.65], [12.18, 47.62], [11.60, 47.58],
+  [11.20, 47.40], [10.90, 47.48], [10.45, 47.55], [10.18, 47.27], [9.97, 47.55], [9.76, 47.58], [9.71, 47.535],
+  [9.50, 47.50], [9.25, 47.64], [9.17, 47.652], [9.00, 47.68], [8.85, 47.70], [8.70, 47.78], [8.50, 47.65], [8.23, 47.62], [7.95, 47.56], [7.70, 47.57],
+  [7.60, 47.58], [7.52, 47.70], [7.56, 48.00], [7.68, 48.30], [7.79, 48.57], [7.97, 48.75], [8.23, 48.97],
+  [7.95, 49.05], [7.60, 49.08], [7.35, 49.17], [7.05, 49.12], [6.95, 49.20], [6.73, 49.17], [6.55, 49.40],
+  [6.36, 49.47], [6.50, 49.72], [6.40, 49.82], [6.18, 49.93], [6.13, 50.13], [6.40, 50.33], [6.33, 50.47],
+  [6.19, 50.52], [6.27, 50.62], [6.12, 50.72],
+];
+
+/** Inside DE_POLY's bounding box (cheap pre-check). */
+function nearDE(lat, lon) {
+  return lat >= 47.2 && lat <= 55.15 && lon >= 5.8 && lon <= 15.1;
+}
+
+// German states (Bundesländer, as the opening_hours library names them) for public holidays,
+// which differ per state (e.g. Fronleichnam, Reformationstag, Allerheiligen). City states use
+// rough polygons; every other point gets the state of the nearest reference town (flat
+// [lat, lon, lat, lon, ...] lists). Near state borders this can be off by a few km.
+const DE_CITY_STATES = [
+  ['Berlin', [[13.09, 52.42], [13.12, 52.58], [13.30, 52.66], [13.50, 52.67], [13.64, 52.55], [13.76, 52.44],
+    [13.63, 52.34], [13.40, 52.37], [13.24, 52.39]]],
+  ['Hamburg', [[9.73, 53.56], [9.77, 53.45], [9.93, 53.40], [10.10, 53.42], [10.33, 53.45], [10.20, 53.53],
+    [10.17, 53.62], [10.07, 53.69], [9.97, 53.67], [9.87, 53.62], [9.80, 53.60]]],
+  ['Bremen', [[8.48, 53.20], [8.62, 53.22], [8.75, 53.17], [8.90, 53.13], [8.99, 53.08], [8.95, 53.03],
+    [8.75, 53.01], [8.70, 53.05], [8.67, 53.10], [8.55, 53.13]]],
+  ['Bremen', [[8.48, 53.48], [8.65, 53.48], [8.65, 53.61], [8.48, 53.61]]], // Bremerhaven
+];
+const DE_STATE_TOWNS = {
+  'Schleswig-Holstein': [54.18, 7.89, 54.32, 10.13, 54.78, 9.43, 53.87, 10.69, 54.48, 9.05, 54.07, 9.98, 54.19, 9.09, 53.92, 9.52,
+    54.45, 11.15, 54.9, 8.3, 53.94, 10.31, 53.70, 10.76, 53.70, 9.99, 53.66, 9.80, 54.51, 9.56, 54.31, 10.62, 53.49, 10.6],
+  'Niedersachsen': [52.37, 9.73, 52.27, 10.52, 53.14, 8.21, 52.28, 8.05, 51.54, 9.93, 53.25, 10.41, 52.42, 10.79,
+    53.37, 7.21, 53.53, 8.11, 53.86, 8.69, 53.6, 9.48, 52.62, 10.08, 52.52, 7.32, 52.69, 7.29, 52.43, 7.07, 52.15, 9.95,
+    51.91, 10.43, 52.97, 10.56, 52.97, 11.15, 52.64, 9.21, 52.92, 9.23, 52.61, 8.37, 51.83, 9.45, 53.11, 9.4, 53.23, 7.45,
+    53.47, 7.48, 52.73, 8.29, 52.85, 8.05, 53.47, 9.69, 53.36, 10.21, 52.48, 10.55, 52.23, 11.01, 51.7, 10.0, 51.73, 10.25,
+    53.05, 8.63, 53.3, 8.47, 53.42, 8.95, 53.7, 7.15],
+  'Nordrhein-Westfalen': [50.94, 6.96, 51.23, 6.78, 51.51, 7.47, 51.46, 7.01, 51.96, 7.63, 52.02, 8.53, 50.78, 6.08,
+    50.73, 7.1, 50.87, 8.02, 51.72, 8.75, 51.79, 6.14, 51.66, 6.62, 52.21, 7.02, 52.28, 7.44, 52.29, 8.92, 51.77, 9.38,
+    51.4, 8.06, 51.39, 8.57, 51.03, 7.85, 50.66, 6.79, 50.53, 6.47, 51.03, 7.56, 51.26, 7.15, 51.19, 6.44, 51.06, 6.1,
+    51.05, 8.39, 51.67, 8.35, 51.94, 8.88, 51.49, 9.14, 52.3, 8.62, 52.28, 7.72, 51.84, 6.61, 50.8, 7.2, 50.38, 6.4],
+  'Hessen': [50.11, 8.68, 50.08, 8.24, 51.31, 9.48, 49.87, 8.65, 50.58, 8.68, 50.55, 9.68, 50.81, 8.77, 50.39, 8.07,
+    50.87, 9.71, 51.27, 8.87, 51.19, 10.05, 49.64, 8.64, 49.66, 8.99, 50.13, 8.92, 50.2, 9.19, 50.35, 9.52, 50.23, 8.62,
+    50.56, 8.5, 50.74, 8.29, 50.75, 9.27, 51.34, 9.86, 51.38, 9.02, 49.98, 7.93, 49.6, 8.47, 50.42, 9.95, 50.62, 10.0],
+  'Rheinland-Pfalz': [50.0, 8.27, 50.36, 7.59, 49.75, 6.64, 49.44, 7.77, 49.48, 8.44, 49.2, 8.12, 49.2, 7.6, 49.97, 6.53,
+    50.21, 6.42, 50.2, 6.83, 50.33, 7.22, 49.84, 7.87, 49.71, 7.31, 50.69, 7.65, 50.44, 7.83, 50.43, 7.46, 49.63, 8.36,
+    49.32, 8.43, 49.25, 7.36, 50.54, 7.1, 50.15, 7.17, 49.97, 7.9, 49.75, 8.12, 49.54, 7.4, 49.22, 8.37, 49.98, 7.52,
+    49.06, 7.9, 49.6, 6.85],
+  'Saarland': [49.23, 7.0, 49.31, 6.75, 49.35, 7.18, 49.44, 6.64, 49.47, 7.17, 49.32, 7.34, 49.17, 7.1],
+  'Baden-Württemberg': [48.78, 9.18, 49.01, 8.4, 49.49, 8.47, 47.99, 7.85, 48.4, 9.99, 49.4, 8.69, 47.66, 9.18,
+    47.65, 9.48, 47.78, 9.61, 48.52, 9.06, 49.14, 9.22, 48.89, 8.7, 48.47, 7.94, 47.61, 7.66, 47.62, 8.21, 48.06, 8.46,
+    48.09, 9.22, 48.84, 10.09, 49.11, 9.74, 49.13, 10.07, 49.76, 9.52, 49.35, 9.15, 49.49, 9.77, 49.62, 9.66, 49.52, 9.32,
+    48.68, 10.15, 48.1, 9.79, 47.83, 10.02, 48.76, 8.24, 48.46, 8.41, 48.17, 8.63, 47.98, 8.82, 47.76, 8.84, 49.12, 8.6,
+    47.69, 9.83, 48.3, 7.9, 47.8, 7.6],
+  'Bayern': [48.14, 11.58, 49.45, 11.08, 48.37, 10.9, 49.01, 12.1, 49.79, 9.95, 48.57, 13.43, 48.76, 11.43, 49.89, 10.89,
+    49.94, 11.58, 50.31, 11.92, 50.26, 10.96, 49.97, 9.15, 50.05, 10.23, 50.2, 10.08, 50.32, 10.22, 47.73, 10.31,
+    47.55, 9.68, 47.98, 10.18, 48.39, 10.01, 47.86, 12.12, 47.87, 12.64, 47.49, 11.1, 48.54, 12.15, 48.88, 12.57,
+    48.84, 12.96, 49.68, 12.16, 49.44, 11.86, 49.22, 12.67, 49.3, 10.57, 49.07, 10.32, 48.85, 10.49, 48.72, 10.78,
+    49.7, 9.26, 50.24, 11.33, 50.0, 12.08, 48.81, 13.55, 47.63, 13.0, 48.17, 12.83, 48.23, 12.68, 47.57, 10.7,
+    49.38, 10.18, 50.08, 9.75, 50.4, 10.4],
+  'Sachsen': [51.05, 13.74, 51.34, 12.37, 50.83, 12.92, 50.72, 12.49, 50.5, 12.14, 51.15, 14.99, 51.18, 14.42,
+    51.44, 14.24, 50.9, 14.81, 50.96, 13.94, 50.92, 13.34, 50.58, 13.0, 51.56, 13.0, 51.31, 13.29, 51.12, 13.12,
+    51.5, 14.64, 51.53, 12.34, 51.24, 12.73, 50.59, 12.7, 50.41, 12.17, 51.16, 13.47, 51.27, 14.1, 51.12, 12.5],
+  'Sachsen-Anhalt': [52.13, 11.62, 51.48, 11.97, 51.83, 12.24, 52.6, 11.86, 52.85, 11.15, 51.87, 12.65, 51.9, 11.05,
+    51.84, 10.79, 51.79, 11.74, 51.15, 11.81, 51.05, 12.14, 51.47, 11.3, 51.53, 11.55, 51.62, 12.33, 52.29, 11.41,
+    52.41, 12.16, 52.79, 11.76, 52.53, 11.4, 51.75, 11.97, 51.79, 11.15, 51.79, 13.0, 51.2, 11.97, 52.82, 12.07,
+    52.03, 11.22, 52.27, 11.86, 51.97, 12.08],
+  'Thüringen': [50.98, 11.03, 50.93, 11.59, 50.88, 12.08, 50.98, 11.33, 50.95, 10.7, 50.98, 10.32, 50.61, 10.69,
+    51.5, 10.79, 51.21, 10.45, 50.65, 11.36, 50.36, 11.17, 50.57, 10.42, 50.99, 12.43, 51.38, 10.14, 50.66, 12.2,
+    50.58, 11.81, 50.43, 10.73, 50.81, 10.23, 51.37, 10.87, 51.37, 11.29, 50.69, 11.6, 50.45, 11.64, 51.02, 11.51,
+    50.83, 10.95],
+  'Brandenburg': [52.4, 13.06, 51.76, 14.33, 52.35, 14.55, 52.41, 12.55, 52.83, 13.82, 52.92, 12.8, 53.32, 13.86,
+    53.0, 11.75, 53.07, 11.86, 53.06, 14.28, 52.75, 13.24, 52.3, 13.63, 52.09, 13.17, 51.99, 13.07, 51.69, 13.23,
+    51.63, 13.71, 51.53, 14.0, 51.95, 14.72, 51.94, 13.89, 52.17, 14.25, 52.6, 12.34, 52.94, 12.4, 53.12, 13.5,
+    52.58, 13.88, 52.14, 12.59, 51.46, 13.52, 53.16, 12.48, 53.15, 12.17, 53.02, 14.0, 52.22, 13.45, 52.36, 14.06,
+    51.73, 14.64, 51.57, 14.37],
+  'Mecklenburg-Vorpommern': [53.63, 11.41, 54.09, 12.1, 54.31, 13.09, 54.09, 13.38, 53.56, 13.26, 53.89, 11.47,
+    53.79, 12.17, 53.52, 12.68, 53.36, 13.06, 53.51, 13.99, 53.86, 13.69, 53.33, 11.5, 53.43, 11.85, 53.43, 11.19,
+    53.38, 10.72, 54.42, 13.43, 54.05, 13.78, 53.74, 14.04, 53.9, 13.04, 53.77, 12.57, 53.86, 11.19, 53.48, 12.42,
+    53.46, 12.26, 54.24, 12.43, 53.51, 13.74, 53.95, 14.1, 53.7, 11.12],
+};
+const DE_STATE_LIST = Object.entries(DE_STATE_TOWNS);
+const deStateMemo = new Map(); // rounded position -> state
+
+/** Very rough German state (opening_hours needs it for state public holidays). */
+export function deStateOf(lat, lon) {
+  for (const [state, poly] of DE_CITY_STATES) {
+    if (pointInPolygon(lat, lon, poly)) return state;
+  }
+  // 0.02° (~2 km) grid: lookups are per place per search, mostly in few cells.
+  const key = `${Math.round(lat * 50)},${Math.round(lon * 50)}`;
+  let best = deStateMemo.get(key);
+  if (best) return best;
+  // Evaluated at the cell centre, so a position's state doesn't depend on lookup order.
+  const cLat = Math.round(lat * 50) / 50;
+  const cLon = Math.round(lon * 50) / 50;
+  const k = Math.cos((cLat * Math.PI) / 180) ** 2;
+  let bestD = Infinity;
+  for (const [state, pts] of DE_STATE_LIST) {
+    for (let i = 0; i < pts.length; i += 2) {
+      const dLat = pts[i] - cLat;
+      const dLon = pts[i + 1] - cLon;
+      const d = dLat * dLat + k * dLon * dLon;
+      if (d < bestD) { bestD = d; best = state; }
+    }
+  }
+  if (deStateMemo.size >= 2000) deStateMemo.clear();
+  deStateMemo.set(key, best);
+  return best;
+}
+
 /** Island of Ireland outside Northern Ireland (rough). */
 function inRepublicOfIreland(lat, lon) {
   return lon < -5.4 && lat > 51.3 && lat < 55.4 && !(lat > 54.05 && lon >= -8.2);
@@ -95,14 +217,18 @@ function inFranceNearUK(lat, lon) {
   return (lon > 0 && lat < 50.7) || (lon > 1.45 && lat < 51.0);
 }
 
-/** Rough country detection: NL polygon, then a UK box minus Ireland/France. */
+/** Rough country detection: NL polygon, then a UK box minus Ireland/France, then the DE polygon. */
 export function countryOf(lat, lon) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-  if (nearNL(lat, lon) && pointInPolygon(lat, lon, NL_POLY)) return 'NL';
+  if (nearNL(lat, lon) && pointInPolygon(lat, lon, NL_POLY)) {
+    // Borkum (DE) lies inside NL_POLY's Ems estuary corner, east of Rottumeroog.
+    return lat > 53.53 && lon > 6.62 ? 'DE' : 'NL';
+  }
   if (lat >= 49.8 && lat <= 60.9 && lon >= -8.7 && lon <= 1.8) {
     if (inRepublicOfIreland(lat, lon) || inFranceNearUK(lat, lon)) return null;
     return 'UK';
   }
+  if (nearDE(lat, lon) && pointInPolygon(lat, lon, DE_POLY)) return 'DE';
   return null;
 }
 
@@ -121,12 +247,13 @@ export function ukStateOf(lat, lon) {
 
 /**
  * Query variant for a search: 'nl-spirits' (NL + spiritsOnly: specialist shops only),
- * 'uk' (adds newsagents/kiosks/delis tagged with drink:*), or 'base'.
+ * 'uk' (UK and Germany: adds newsagents/kiosks/delis tagged with drink:*, e.g. off-licence
+ * newsagents and German Kioske/Spätis), or 'base'.
  */
 export function queryVariant(mode, country, spiritsOnly = false) {
   if (mode !== 'alcohol') return 'base';
   if (country === 'NL' && spiritsOnly) return 'nl-spirits';
-  if (country === 'UK') return 'uk';
+  if (country === 'UK' || country === 'DE') return 'uk';
   return 'base';
 }
 
@@ -358,7 +485,12 @@ function loadMeta() {
     if (!m || m.version !== 1 || !Array.isArray(m.tiles) || !(typeof size === 'number' && size > 0)) {
       throw new TileError('bad meta.json');
     }
-    const meta = { generated: typeof m.generated === 'string' ? m.generated : null, tileSize: size, tiles: new Set(m.tiles.map(String)) };
+    const meta = {
+      generated: typeof m.generated === 'string' ? m.generated : null,
+      tileSize: size,
+      tiles: new Set(m.tiles.map(String)),
+      modeTiles: modeTilesOf(m.modes),
+    };
     if (tileGeneration !== meta.generated) {
       tileMemo.clear();
       tileGeneration = meta.generated;
@@ -370,18 +502,55 @@ function loadMeta() {
   return memo.promise;
 }
 
-function loadTile(meta, key) {
-  const id = `${meta.generated}|${key}`;
+/**
+ * meta.json `modes` (TILES.md "Per-mode tiles"): { mode: [keys] } of tiles/<mode>/<key>.json,
+ * which hold only that mode's elements. Absent (older tile builds) -> null: all-mode tiles.
+ */
+function modeTilesOf(modes) {
+  if (!modes || typeof modes !== 'object') return null;
+  const out = new Map();
+  for (const mode of Object.keys(MODES)) {
+    if (Array.isArray(modes[mode])) out.set(mode, new Set(modes[mode].map(String)));
+  }
+  return out;
+}
+
+/** Tile keys listed for `mode` (its per-mode tiles if meta advertises them, else all-mode). */
+function listedKeys(meta, mode) {
+  return (mode && meta.modeTiles?.get(mode)) || meta.tiles;
+}
+
+/** Memoised per meta generation and `path`; failures are not memoised (retried later). */
+function memoTile(meta, path, load) {
+  const id = `${meta.generated}|${path}`;
   let p = tileMemo.get(id);
   if (!p) {
-    p = getJson(new URL(`./tiles/${key}.json`, import.meta.url).href).then((j) => {
-      if (!j || !Array.isArray(j.elements)) throw new TileError(`bad tile ${key}`);
-      return j.elements;
-    });
+    p = load();
     tileMemo.set(id, p);
     p.catch(() => { if (tileMemo.get(id) === p) tileMemo.delete(id); });
   }
   return p;
+}
+
+/** `path` like '209_19' (all-mode tile) or 'club/209_19' (per-mode tile). */
+async function fetchTile(path) {
+  const j = await getJson(new URL(`./tiles/${path}.json`, import.meta.url).href);
+  if (!j || !Array.isArray(j.elements)) throw new TileError(`bad tile ${path}`);
+  return j.elements;
+}
+
+/**
+ * Elements of tile `key` for `mode`: the small per-mode tile when meta lists one, else the
+ * all-mode tile — also when the per-mode file can't be loaded (e.g. a deploy that copied
+ * meta.json but not the per-mode files), since every element there is in the all-mode tile.
+ */
+function loadTile(meta, key, mode) {
+  const allMode = () => memoTile(meta, key, () => fetchTile(key));
+  if (!mode || !meta.modeTiles?.get(mode)?.has(key)) return allMode();
+  return memoTile(meta, `${mode}/${key}`, () => fetchTile(`${mode}/${key}`).catch((err) => {
+    if (!(err instanceof TileError) || !meta.tiles.has(key)) throw err;
+    return allMode();
+  }));
 }
 
 /** Tile keys (listed in meta) whose cells intersect the bbox of a circle of `radius` m. */
@@ -431,8 +600,8 @@ function matchingInTile(elements, mode, variant) {
 }
 
 async function tileElements(meta, mode, variant, lat, lon, radius, signal) {
-  const keys = tileKeysFor(lat, lon, radius, meta.tileSize, meta.tiles);
-  const tiles = await withSignal(Promise.all(keys.map((k) => loadTile(meta, k))), signal);
+  const keys = tileKeysFor(lat, lon, radius, meta.tileSize, listedKeys(meta, mode));
+  const tiles = await withSignal(Promise.all(keys.map((k) => loadTile(meta, k, mode))), signal);
   // Cheap bbox reject before the exact haversine test. Exact spherical bounds for angular
   // radius d: |dLat| <= d, |dLon| <= asin(sin d / cos lat); padded so it is never too tight.
   const d = radius / EARTH_R;
@@ -455,20 +624,24 @@ async function tileElements(meta, mode, variant, lat, lon, radius, signal) {
 
 /**
  * Warm caches for a likely search position (e.g. the last known one) while geolocation is
- * still running: loads meta.json and the tiles of the first search radius, and the
+ * still running: loads meta.json and the `mode`'s tiles of the first search radius, and the
  * opening-hours library. Never throws; findOpenPlaces reuses the in-flight promises.
+ * Without a known mode only meta.json is warmed: with per-mode tiles, the all-mode tiles
+ * would be the wrong (much larger) download.
  */
-export function prefetch(lat, lon) {
+export function prefetch(lat, lon, mode) {
   loadHoursLib().catch(() => {});
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
   loadMeta().then((meta) => {
-    for (const k of tileKeysFor(lat, lon, RADII[0], meta.tileSize, meta.tiles)) loadTile(meta, k).catch(() => {});
+    if (!MODES[mode] && meta.modeTiles) return;
+    const m = MODES[mode] ? mode : null;
+    for (const k of tileKeysFor(lat, lon, RADII[0], meta.tileSize, listedKeys(meta, m))) loadTile(meta, k, m).catch(() => {});
   }, () => {});
 }
 
 // ---------------------------------------------------------------- opening hours
 
-/** Outside NL/UK (border areas): best guess so PH rules evaluate instead of throwing. */
+/** Outside NL/UK/DE (border areas): best guess so PH rules evaluate instead of throwing. */
 function borderCountryCode(lat, lon) {
   return lon < -5.4 && lat < 55.4 ? 'ie' : lat < 51.5 && lon < 6.0 ? 'be' : 'de';
 }
@@ -477,6 +650,7 @@ function nominatimFor(lat, lon, country) {
   const nom = { lat: String(lat), lon: String(lon), address: {} };
   if (country === 'NL') nom.address = { country_code: 'nl', state: '' };
   else if (country === 'UK') nom.address = { country_code: 'gb', state: ukStateOf(lat, lon) };
+  else if (country === 'DE') nom.address = { country_code: 'de', state: deStateOf(lat, lon) };
   else {
     nom.address = { country_code: borderCountryCode(lat, lon), state: '' };
   }
@@ -513,6 +687,7 @@ export function hoursKey(value, lat, lon, country = countryOf(lat, lon), sun = S
   let region;
   if (country === 'NL') region = 'nl|';
   else if (country === 'UK') region = `gb|${ukStateOf(lat, lon)}`;
+  else if (country === 'DE') region = `de|${deStateOf(lat, lon)}`;
   else region = `${borderCountryCode(lat, lon)}|`;
   let key = `${region}|${value}`;
   // Sunrise/sunset depend on position: 0.05° (~5 km) changes them by well under a minute.
@@ -611,7 +786,7 @@ function kindOf(tags, country, mode) {
   if ((mode === 'bar' || mode === 'club') && VENUE_KINDS[tags.amenity]) return VENUE_KINDS[tags.amenity];
   if (isCannabisShop(tags)) return 'Coffeeshop';
   switch (tags.shop) {
-    case 'alcohol': return country === 'NL' ? 'Slijterij' : 'Off-licence';
+    case 'alcohol': return country === 'NL' ? 'Slijterij' : country === 'DE' ? 'Liquor store' : 'Off-licence';
     case 'wine': return 'Wine shop';
     case 'beverages': return 'Drinks shop';
     case 'supermarket': return 'Supermarket';
@@ -642,7 +817,7 @@ function coordsOf(el) {
  * An explicit `drink:spirits=no` always excludes; `drink:spirits=yes|retail|only` includes.
  * NL: supermarkets and convenience stores may only sell drinks up to 15% ABV;
  * spirits are sold at a slijterij (shop=alcohol) or a wine/drinks shop tagged as such.
- * UK (and elsewhere): supermarkets, convenience stores, off-licences and drinks shops do;
+ * UK, Germany (and elsewhere): supermarkets, convenience stores, off-licences and drinks shops do;
  * wine merchants and newsagents/kiosks/delis only when tagged drink:spirits.
  */
 export function sellsSpirits(tags, country) {
@@ -770,7 +945,7 @@ export function rankPlaces(places) {
  *   known-open place is found, and returns hours-unknown places alone only when no radius
  *   has a known-open one. Places whose hours say closed are always excluded.
  * Data comes from the static tiles (TILES.md) when available, else Overpass.
- * @returns {Promise<{places: object[], radiusUsed: number, country: 'NL'|'UK'|null,
+ * @returns {Promise<{places: object[], radiusUsed: number, country: 'NL'|'UK'|'DE'|null,
  *   source?: 'tiles'|'overpass', dataDate?: string|null}>} dataDate = tiles' meta.generated
  *   (source and dataDate are absent on the cannabis short-circuit).
  */

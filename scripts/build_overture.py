@@ -5,7 +5,7 @@ Overture has no opening hours, so the app shows these places as "Hours unknown",
 places known to be open (data.js findOpenPlaces). build_tiles.py --extra merges them into the
 tiles and drops every one that duplicates an OpenStreetMap place.
 
-Covers all four app modes, using Overture taxonomy names checked against release 2026-11-18.0:
+Covers NL, GB and DE (Germany), all four app modes, using Overture taxonomy names checked against release 2026-11-18.0:
   alcohol  liquor_store, beer_wine_spirits_store -> shop=alcohol;
            grocery_store / convenience_store of a known chain (or named "... wine ...") ->
            shop=supermarket / shop=convenience
@@ -35,8 +35,9 @@ BUCKET = 'https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/'
 BBOXES = {
     'NL': (3.30, 50.70, 7.25, 53.60),
     'GB': (-8.70, 49.85, 1.80, 60.90),
+    'DE': (5.85, 47.25, 15.05, 55.10),
 }
-COUNTRIES = ('NL', 'GB')
+COUNTRIES = ('NL', 'GB', 'DE')
 
 LIQUOR_CATEGORIES = {'liquor_store': 'alcohol', 'beer_wine_spirits_store': 'alcohol'}
 GROCERY_CATEGORIES = {'grocery_store': 'supermarket', 'convenience_store': 'convenience'}
@@ -60,23 +61,26 @@ MIN_CONFIDENCE = 0.6
 # premises, so registry-only rows are fine here); other "dispensaries" are often CBD/grow shops.
 MIN_CONFIDENCE_COFFEESHOP = 0.5
 
-WEBSHOP_RE = re.compile(r'(\.(nl|com|co\.uk|uk|eu|shop|online)\b|\bonline\b|\bwebshop\b|\bgroothandel\b|'
-                        r'\bwholesale\b|\bimport\b|\bdistribut)', re.I)
+WEBSHOP_RE = re.compile(r'(\.(nl|de|com|co\.uk|uk|eu|shop|online)\b|\bonline\b|\bwebshop\b|\bgroothandel\b|'
+                        r'\bwholesale\b|\bgro(ß|ss)handel\b|\bversand\b|\bimport\b|\bdistribut)', re.I)
 COFFEESHOP_RE = re.compile(r'coffee\s?shop', re.I)
-# Supermarket / convenience chains that sell alcohol (NL: beer and wine only; GB: spirits too).
+# Supermarket / convenience chains that sell alcohol (NL: beer and wine only; GB, DE: spirits too).
 CHAIN_RE = re.compile(
     r"^(albert heijn|ah|jumbo|lidl|aldi|hoogvliet|plus|coop|co-op|the co-operative|dirk|vomar|"
     r"dekamarkt|deen|poiesz|boni|nettorama|jan linders|ekoplaza|spar|tesco|sainsbury|waitrose|"
     r"little waitrose|m&s|marks (and|&) spencer|morrisons|asda|iceland|costcutter|londis|nisa|premier|"
     r"budgens|one stop|best-?one|booths|whole foods|amazon fresh|mccoll'?s?|day-?today|mace|"
-    r"centra|farmfoods|lifestyle express|food ?plus)(?![\w-])", re.I)
-DRINKS_NAME_RE = re.compile(r"\b(wines?|off[- ]?licen[cs]e|booze|liquors?|slijterij|drank)\b", re.I)
-LIQUOR_NAME_RE = re.compile(r"\b(off[- ]?licen[cs]e|liquors?|slijterij)\b", re.I)  # grocery row that is a liquor store
+    r"centra|farmfoods|lifestyle express|food ?plus|"
+    r"rewe|edeka|netto|penny|kaufland|norma|globus|tegut|nahkauf|marktkauf|famila|combi|hit|"
+    r"denn'?s|alnatura|bio company|nah ?& ?gut|wasgau|feneberg|cap markt|k ?\+ ?k)(?![\w-])", re.I)
+DRINKS_NAME_RE = re.compile(r"\b(wines?|off[- ]?licen[cs]e|booze|liquors?|slijterij|drank|getr(ä|ae)nke\w*|"
+                            r"spirituosen|weinhandlung|sp(ä|ae)ti|sp(ä|ae)tkauf)\b", re.I)
+LIQUOR_NAME_RE = re.compile(r"\b(off[- ]?licen[cs]e|liquors?|slijterij|spirituosen)\b", re.I)  # grocery row that is a liquor store
 # dance_club / nightlife_venue also holds event series, promoters, dance schools and guest lists.
 NOT_A_CLUB_RE = re.compile(
     r'(guest ?list|\bevents?\b|\bparty\b|\bparties\b|cruise|\bboat\b|agency|entertainment|\bltd\b|'
     r'\bbridge club\b|dancers|dance ?(school|studio|class)|dansschool|lessons|\bdj\b|tickets|promotions|'
-    r'kizomba|\bsalsa\b|\btango\b|milonga|line ?danc)', re.I)
+    r'kizomba|\bsalsa\b|\btango\b|milonga|line ?danc|tanzschule|tanzstudio|veranstaltung)', re.I)
 CLUB_BAR_RE = re.compile(r'\bbar\b', re.I)  # nightlife_venue rows named "... Bar" are bars
 HOUSENUMBER_RE = re.compile(r'^(.*?)[,\s]+(\d+\s?[a-zA-Z]{0,2}(?:[-/]\d+[a-zA-Z]?)?)$')  # NL: 'Straat 12a'
 LEADING_NUMBER_RE = re.compile(r'^(\d+[a-zA-Z]?(?:-\d+[a-zA-Z]?)?),?\s+(.+)$')  # UK: '12 High Street'
@@ -241,7 +245,7 @@ def main(argv=None):
     for row in fetch_rows(release, args.parquet):
         rows += 1
         el = to_element(row)
-        if el and el['id'] not in seen:  # NL and GB boxes overlap nowhere, but be safe
+        if el and el['id'] not in seen:  # the NL and DE boxes overlap
             seen.add(el['id'])
             out.append(el)
     with open(args.out, 'w', encoding='utf-8') as f:

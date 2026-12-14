@@ -114,7 +114,9 @@ class BuildTilesTest(unittest.TestCase):
         els = {(e['type'], e['id']): (k, e) for k, lst in tiles.items() for e in lst}
         self.assertEqual(set(els), EXPECTED)
         self.assertEqual(meta['count'], len(EXPECTED))
-        self.assertEqual(sorted(os.listdir(self.out)), sorted(['meta.json'] + [f'{k}.json' for k in meta['tiles']]))
+        files = [n for n in os.listdir(self.out) if os.path.isfile(os.path.join(self.out, n))]
+        self.assertEqual(sorted(files), sorted(['meta.json'] + [f'{k}.json' for k in meta['tiles']]))
+        self.check_mode_tiles(meta, tiles)
 
         k, n1 = els[('node', 1)]
         self.assertEqual(k, '209_19')
@@ -149,6 +151,78 @@ class BuildTilesTest(unittest.TestCase):
         with open(os.path.join(self.out, '209_19.json')) as f:
             self.assertNotIn(' ', f.read().replace('Slijterij', ''))
 
+    def check_mode_tiles(self, meta, tiles):
+        """tiles/<mode>/<key>.json: exactly the all-mode tile's elements usable in that mode."""
+        self.assertEqual(sorted(meta['modes']), sorted(build_tiles.MODE_NAMES))
+        by_mode = {}
+        for mode, keys in meta['modes'].items():
+            mdir = os.path.join(self.out, mode)
+            self.assertEqual(sorted(os.listdir(mdir)), sorted(f'{k}.json' for k in keys))
+            self.assertTrue(set(keys) <= set(meta['tiles']))
+            for key in keys:
+                with open(os.path.join(mdir, f'{key}.json')) as f:
+                    els = json.load(f)['elements']
+                self.assertTrue(els)
+                self.assertEqual(els, [e for e in tiles[key] if mode in build_tiles.modes_of(e['tags'])])
+                by_mode.setdefault(mode, set()).update((e['type'], e['id']) for e in els)
+        # Every element is in at least one mode, and keys without mode elements are not listed.
+        self.assertEqual(set().union(*by_mode.values()), EXPECTED)
+        self.assertEqual(by_mode['cannabis'], {('node', i) for i in (5, 6, 7, 8)})
+        self.assertEqual(by_mode['bar'], {('node', i) for i in (10, 11, 12)})
+        self.assertEqual(by_mode['club'], {('node', 13)})
+        self.assertEqual(by_mode['alcohol'], {('node', i) for i in (1, 2, 3, 4, 9, 14)}
+                         | {('way', 200), ('way', 201), ('relation', 300)})
+
+    @unittest.skipUnless(shutil.which('node'), 'node not installed')
+    def test_modes_of_covers_client_filter(self):
+        """Per-mode tiles must hold everything data.js matchesQuery() selects, in every variant."""
+        import itertools
+        axes = {
+            'shop': [None, 'alcohol', 'wine', 'beverages', 'supermarket', 'convenience', 'newsagent',
+                     'kiosk', 'deli', 'hardware', 'cannabis'],
+            'amenity': [None, 'bar', 'pub', 'biergarten', 'nightclub', 'coffeeshop', 'cafe'],
+            'alcohol': [None, 'no', 'yes'],
+            'drink:spirits': [None, 'yes', 'only', 'no'],
+            'drink:beer': [None, 'yes', 'retail'],
+            'cannabis': [None, 'yes', 'only', 'no'],
+            'cannabis:recreational': [None, 'only', 'retail'],
+            'access': [None, 'private'],
+        }
+        combos = [{k: v for k, v in zip(axes, vals) if v is not None} for vals in itertools.product(*axes.values())]
+        script = (
+            "import('./data.js').then(({ matchesQuery }) => {"
+            " const combos = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+            " const V = { alcohol: ['base', 'uk', 'nl-spirits'], cannabis: ['base'], bar: ['base'], club: ['base'] };"
+            " console.log(JSON.stringify(combos.map((t) => Object.keys(V)"
+            "   .filter((m) => V[m].some((v) => matchesQuery(t, m, v))))));"
+            "});")
+        res = subprocess.run(['node', '-e', script], input=json.dumps(combos), cwd=ROOT,
+                             capture_output=True, text=True, check=True)
+        client = json.loads(res.stdout)
+        self.assertEqual(len(client), len(combos))
+        for tags, modes in zip(combos, client):
+            if not build_tiles.included(tags):
+                self.assertEqual(modes, [], tags)
+                continue
+            mine = set(build_tiles.modes_of(tags))
+            self.assertTrue(set(modes) <= mine, (tags, modes, mine))
+            # Tight: only bar/club keep access=private elements the client drops.
+            extra = mine - set(modes)
+            self.assertTrue(not extra or (tags.get('access') == 'private' and extra <= {'bar', 'club'}),
+                            (tags, modes, mine))
+
+    def test_mode_tiles_replace_stale(self):
+        out = os.path.join(self.tmp, 't')
+        os.makedirs(os.path.join(out, 'club'))
+        open(os.path.join(out, 'club', '1_1.json'), 'w').close()  # stale: must be removed
+        el = {'type': 'node', 'id': 1, 'lat': 52.37, 'lon': 4.9, 'tags': {'amenity': 'pub'}}
+        build_tiles.write_tiles({('node', 1): el}, out)
+        with open(os.path.join(out, 'meta.json')) as f:
+            meta = json.load(f)
+        self.assertEqual(meta['modes'], {'alcohol': [], 'cannabis': [], 'bar': ['209_19'], 'club': []})
+        self.assertEqual(os.listdir(os.path.join(out, 'club')), [])
+        self.assertEqual(os.listdir(os.path.join(out, 'bar')), ['209_19.json'])
+
     def test_tile_element_compat(self):
         # Old-style collected element (center object, 6+ decimals, postcode) -> compact tile form.
         el = {'type': 'way', 'id': 7, 'center': {'lat': 52.2499996, 'lon': -0.1234561},
@@ -158,7 +232,8 @@ class BuildTilesTest(unittest.TestCase):
         # The tile is chosen from the rounded point, so the point is always inside its tile.
         out = os.path.join(self.tmp, 't')
         build_tiles.write_tiles({('way', 7): el}, out)
-        self.assertEqual(sorted(os.listdir(out)), ['209_-1.json', 'meta.json'])
+        self.assertEqual(sorted(os.listdir(out)), ['209_-1.json', 'alcohol', 'bar', 'cannabis', 'club', 'meta.json'])
+        self.assertEqual(os.listdir(os.path.join(out, 'alcohol')), ['209_-1.json'])
 
     def test_osm_xml(self):
         os.makedirs(self.out)
@@ -247,6 +322,58 @@ class BuildTilesTest(unittest.TestCase):
         self.assertEqual(k({'amenity': 'nightclub'}), 'club')
 
 
+class GermanyTest(unittest.TestCase):
+    """Germany is a third input extract (deploy.yml); its places land in all-mode and per-mode tiles."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_german_extract_tiles(self):
+        de = os.path.join(self.tmp, 'germany.osm')
+        nl = os.path.join(self.tmp, 'netherlands.osm')
+        with open(de, 'w', encoding='utf-8') as f:
+            f.write('\n'.join([
+                '<?xml version="1.0" encoding="UTF-8"?>', '<osm version="0.6" generator="test">',
+                node(901, 52.52, 13.405, shop='supermarket', name='REWE', opening_hours='Mo-Sa 07:00-22:00'),
+                node(902, 52.5201, 13.4, shop='kiosk', name='Späti', drink__beer='yes'),
+                node(903, 48.137, 11.575, amenity='biergarten', name='Biergarten'),
+                node(904, 52.51, 13.45, amenity='nightclub', name='Club'),
+                node(905, 50.776, 6.084, shop='beverages', name='Getränkemarkt'),   # Aachen
+                node(906, 51.37, 6.17, amenity='pub', name='Grenzkneipe'),           # Venlo: in both extracts
+                node(907, 52.0, 13.0, shop='kiosk', name='Kiosk'),                   # no drink tags: excluded
+                '</osm>']))
+        with open(nl, 'w', encoding='utf-8') as f:
+            f.write('\n'.join([
+                '<?xml version="1.0" encoding="UTF-8"?>', '<osm version="0.6" generator="test">',
+                node(906, 51.37, 6.17, amenity='pub', name='Grenzkneipe'),
+                '</osm>']))
+        out = os.path.join(self.tmp, 'tiles')
+        self.assertEqual(build_tiles.main(['--out', out, nl, de]), 0)
+        with open(os.path.join(out, 'meta.json')) as f:
+            meta = json.load(f)
+        self.assertEqual(meta['count'], 6)  # 906 deduped across extracts, 907 excluded
+        ber, muc = build_tiles.tile_key(52.52, 13.405), build_tiles.tile_key(48.137, 11.575)
+        self.assertEqual((ber, muc), ('210_53', '192_46'))
+        self.assertIn(ber, meta['tiles'])
+        self.assertIn(muc, meta['tiles'])
+        with open(os.path.join(out, 'alcohol', f'{ber}.json')) as f:
+            self.assertEqual(sorted(e['tags']['name'] for e in json.load(f)['elements']), ['REWE', 'Späti'])
+        self.assertEqual(meta['modes']['bar'], sorted(
+            [muc, build_tiles.tile_key(51.37, 6.17)], key=lambda k: tuple(map(int, k.split('_')))))
+        self.assertEqual(meta['modes']['club'], [ber])
+        self.assertEqual(meta['modes']['cannabis'], [])
+
+    def test_workflow_builds_germany(self):
+        with open(os.path.join(ROOT, '.github', 'workflows', 'deploy.yml'), encoding='utf-8') as f:
+            wf = f.read()
+        self.assertEqual(wf.count('for r in netherlands united-kingdom germany; do'), 2)  # download + filter
+        self.assertIn('"$RUNNER_TEMP/filtered/germany.osm.pbf"', wf)
+        self.assertIn('Free disk space', wf)
+
+
 class OvertureTest(unittest.TestCase):
     def row(self, **kw):
         r = {'id': 'ov1', 'name': 'Slijterij Weber', 'brand': None, 'category': 'liquor_store',
@@ -300,6 +427,18 @@ class OvertureTest(unittest.TestCase):
         self.assertEqual(kv(category='nightlife_venue', name='Flash Bar', country='GB'), ('amenity', 'bar'))
         self.assertIsNone(kv(category='dance_club', name='Mayfair clubs London Guestlist', country='GB'))
         self.assertIsNone(kv(category='dance_club', name='Exilio - Queer Latin Party', country='GB'))
+        # Germany
+        self.assertEqual(kv(category='grocery_store', name='REWE City', country='DE'), ('shop', 'supermarket'))
+        self.assertEqual(kv(category='grocery_store', name='EDEKA Müller', country='DE'), ('shop', 'supermarket'))
+        self.assertEqual(kv(category='convenience_store', name='Späti am Kotti', country='DE'), ('shop', 'convenience'))
+        self.assertEqual(kv(category='grocery_store', name='Getränke Hoffmann', country='DE'), ('shop', 'supermarket'))
+        self.assertEqual(kv(category='grocery_store', name='Spirituosen Schmidt', country='DE'), ('shop', 'alcohol'))
+        self.assertIsNone(kv(category='grocery_store', name='Asia Markt', country='DE'))
+        self.assertEqual(kv(category='beer_garden', name='Augustiner Keller', country='DE'), ('amenity', 'biergarten'))
+        self.assertEqual(kv(category='dance_club', name='Tresor', country='DE'), ('amenity', 'nightclub'))
+        self.assertIsNone(kv(category='dance_club', name='Tanzschule Krause', country='DE'))
+        self.assertIsNone(kv(category='coffee_shop', name='Coffeeshop Berlin', country='DE'))  # no coffeeshops in DE
+        self.assertIsNone(kv(category='liquor_store', name='weinversand.de', country='DE'))  # web shop
 
     def test_filters(self):
         import build_overture

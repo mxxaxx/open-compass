@@ -2,10 +2,10 @@
 
 A tiny web app that turns your phone into a compass pointing at the **nearest shop that's open right now**:
 
-- **Liquor store** mode: nearest open supermarket, off-licence, slijterij, wine shop, etc. (Netherlands & UK)
+- **Liquor store** mode: nearest open supermarket, off-licence, slijterij, Späti, wine shop, etc. (Netherlands, UK & Germany)
 - **Coffeeshop** mode: nearest open coffeeshop (Netherlands only)
-- **Bar / pub** mode: nearest open bar, pub or beer garden (Netherlands & UK)
-- **Club** mode: nearest open nightclub (Netherlands & UK)
+- **Bar / pub** mode: nearest open bar, pub or beer garden (Netherlands, UK & Germany)
+- **Club** mode: nearest open nightclub (Netherlands, UK & Germany)
 
 Live at **https://mxxaxx.github.io/open-compass/**. Plain HTML/CSS/ES modules, no build step.
 
@@ -47,7 +47,7 @@ Notes:
 - It **must be served over HTTPS**: geolocation, the compass (device orientation) and the service worker require a secure context (`localhost` is the only exception).
 - All paths are relative, so hosting in a subfolder (e.g. `/open-compass/`) works.
 - **Bump `VERSION` in `sw.js` on each release** so installed copies drop old caches.
-- `vendor/opening_hours.mjs` is a committed, generated file: a minified bundle of npm `opening_hours` (pinned version) with holiday data only for NL/GB (+ BE/DE/IE for border areas). To update it, run `node scripts/build_vendor.mjs` (needs npm and network), then bump `VENDOR_CACHE` in `sw.js`.
+- `vendor/opening_hours.mjs` is a committed, generated file: a minified bundle of npm `opening_hours` (pinned version) with holiday data only for NL/GB/DE (+ BE/IE for border areas; German holidays per state). To update it, run `node scripts/build_vendor.mjs` (needs npm and network), then bump `VENDOR_CACHE` in `sw.js`.
 - Data comes from public **Overpass API** instances; respect their [fair-use policy](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances) and don't hammer them (no tight polling loops, keep queries small). Apps hosted on Netlify have been reported as blocked by overpass-api.de, so prefer GitHub Pages or Cloudflare Pages.
 
 ## Tests

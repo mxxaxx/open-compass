@@ -1,7 +1,7 @@
 name: quick-tiles
 
 # Fast first deploy: builds tiles for one small Geofabrik region (default: Zuid-Holland, incl. The Hague)
-# so the live site has real data within minutes, while the full NL + UK build runs in `deploy`.
+# so the live site has real data within minutes, while the full NL + UK + Germany build runs in `deploy`.
 
 on:
   workflow_dispatch:

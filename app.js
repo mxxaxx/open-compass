@@ -622,7 +622,7 @@ function start() {
   const last = readJson(LAST_POS_KEY);
   const permPromise = !DEMO && IOS_PERM && S.compass !== 'granted' ? requestCompassFromGesture() : null;
   beginSession();
-  if (!DEMO) prefetch(last?.lat, last?.lon);
+  if (!DEMO) prefetch(last?.lat, last?.lon, S.mode);
   if (DEMO) {
     compass.startDemo();
     startGeolocation();
@@ -642,7 +642,7 @@ function resume() {
   beginSession();
   startGeolocation();
   const last = readJson(LAST_POS_KEY);
-  prefetch(last?.lat, last?.lon); // tiles + hours library in parallel with the GPS fix
+  prefetch(last?.lat, last?.lon, S.mode); // the mode's tiles + hours library in parallel with the GPS fix
   const saved = loadLastResult();
   if (saved) {
     S.places = saved;

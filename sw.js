@@ -1,5 +1,5 @@
 /* Open Compass service worker */
-const VERSION = 'v14';
+const VERSION = 'v15';
 const CACHE = `open-compass-${VERSION}`;
 // The opening_hours bundle (~360 KB, ~73 KB gzipped; see scripts/build_vendor.mjs) lives in
 // its own cache that survives app-version bumps, so a new release doesn't re-download it.
@@ -77,7 +77,7 @@ self.addEventListener('activate', (event) => {
 });
 
 const CACHE_FIRST = new Set(VENDOR.map(scopeUrl));
-// Daily data tiles (tiles/meta.json, tiles/<key>.json): never precached; always
+// Daily data tiles (tiles/meta.json, tiles/<key>.json, tiles/<mode>/<key>.json): never precached; always
 // network-first so a new day's data shows up, with the cached copy as offline fallback.
 const TILES_PREFIX = new URL(scopeUrl('./tiles/')).pathname;
 const isTile = (url) => url.pathname.startsWith(TILES_PREFIX) && url.pathname.endsWith('.json');

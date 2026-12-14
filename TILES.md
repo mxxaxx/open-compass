@@ -1,7 +1,7 @@
 # Static tile data — shared contract
 
 Why: public Overpass servers are overloaded/unreliable and discourage app backends. A GitHub Action exports all
-relevant NL + UK shops, bars and clubs from OpenStreetMap once a day into small static JSON tiles, deployed with the site to
+relevant NL + UK + Germany shops, bars and clubs from OpenStreetMap once a day into small static JSON tiles, deployed with the site to
 GitHub Pages. The app reads tiles first; Overpass is only a fallback.
 
 ## Deployment
@@ -12,16 +12,22 @@ GitHub Pages. The app reads tiles first; Overpass is only a fallback.
   environment github-pages; concurrency group "pages"). Pages source will be switched to "GitHub Actions".
 - If tile building fails, the deploy must still go out without tiles (app falls back to Overpass) — or better,
   fail the tile step only and keep last successful tiles? Keep it simple: tile failure → deploy without tiles.
-- Sources: https://download.geofabrik.de/europe/netherlands-latest.osm.pbf,
-  https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf (Great Britain + Northern Ireland).
-  PBFs persist in actions/cache across days and are updated with Geofabrik daily diffs via `pyosmium-up-to-date`
-  (~10-30 MB/day); a full download happens only when nothing is cached or the update fails.
+- Sources (download.openstreetmap.fr mirror first — Geofabrik refuses GitHub runners — Geofabrik as backup):
+  `extracts/europe/netherlands-latest.osm.pbf` (~1.3 GB), `extracts/europe/united_kingdom-latest.osm.pbf`
+  (Great Britain + Northern Ireland, ~2.1 GB), `extracts/europe/germany-latest.osm.pbf` (~4.5 GB).
+  PBFs persist in actions/cache across days (one ~8 GB entry) and are updated with the replication diffs named
+  in their headers via `pyosmium-up-to-date`; a full download happens only when nothing is cached or the update
+  fails. The job first deletes unused preinstalled toolchains (.NET, Android, GHC, CodeQL, ...) so the three
+  extracts plus the cache archive fit the runner's disk. The extracts overlap at borders; build_tiles.py
+  dedupes elements by (type, id).
   The `osmium tags-filter` output is cached per extract version (replication sequence numbers), so later runs
   on the same OSM data skip the filter step; doc/test-only pushes don't trigger a rebuild at all.
 
 ## Tile layout (under the site root, relative paths)
 - `tiles/meta.json`:
-  `{ "version": 1, "generated": "<ISO UTC>", "tileSize": 0.25, "count": <elements>, "tiles": ["209_19", ...] }`
+  `{ "version": 1, "generated": "<ISO UTC>", "tileSize": 0.25, "count": <elements>, "tiles": ["209_19", ...],
+     "modes": { "alcohol": ["209_19", ...], "cannabis": [...], "bar": [...], "club": [...] } }`
+  (`modes` since Dec 2026; older clients ignore it, newer clients without it use the all-mode tiles.)
 - Tile key: `${Math.floor(lat / 0.25)}_${Math.floor(lon / 0.25)}` (integers, may be negative, e.g. `205_-1`).
 - `tiles/<key>.json`: `{ "elements": [ ... ] }` in Overpass JSON shape so data.js can reuse its code:
   - node: `{ "type":"node", "id":123, "lat":52.1, "lon":4.3, "tags":{...} }`
@@ -39,13 +45,24 @@ GitHub Pages. The app reads tiles first; Overpass is only a fallback.
   current format, so it isn't worth breaking old clients for. Grid: 0.25° kept; 0.125° would cut the
   first-search download (~16 → ~8 KB gzip) but quadruple meta.json (~1.9 → ~7.5 KB gzip, on the critical
   path every session) and file count, and the 15/40 km steps need 14/67 requests instead of 6/21.
+- Per-mode tiles `tiles/<mode>/<key>.json` (same `{elements:[...]}` shape), written next to the all-mode
+  tiles by `write_mode_tiles()`: only the elements that mode's client filter can select in any variant
+  (`modes_of()`; alcohol = every alcohol rule incl. UK small shops and any shop with drink:spirits;
+  cannabis; bar = bar/pub/biergarten; club = nightclub; `access=private` kept as in all-mode tiles).
+  A mode's tile exists only if it has an element; `meta.modes[mode]` lists those keys. data.js loads
+  the per-mode tiles when meta advertises the mode, falls back to the all-mode tile if a per-mode file
+  can't be loaded, and `prefetch(lat, lon, mode)` warms the mode's tiles. All-mode tiles stay for
+  cached older apps. Measured on a synthetic 115k-element NL+UK set (913 tiles), gzip per first search
+  (1.5 km, avg over 400 population-weighted points): alcohol 63 → 30 KB, bar 63 → 31 KB, cannabis
+  (NL) 18.5 → 1.4 KB, club 63 → 2.2 KB; meta.json 2.0 → 2.9 KB. Deploy: 914 → 3075 files,
+  19 → 39 MB raw (3.2 → 6.7 MB gzip).
 - Inclusion (union of every Overpass filter data.js uses, so the client can filter per mode):
   - shop ∈ {alcohol, wine, beverages, supermarket, convenience} and alcohol != no
   - shop ∈ {newsagent, kiosk, deli} with any of drink:beer|drink:wine|drink:spirits ∈ {yes, retail}
   - any shop with drink:spirits ∈ {yes, retail, only}
   - shop=cannabis; amenity=coffeeshop; cannabis ∈ {yes, retail, only}; cannabis:recreational ∈ {yes, only}
   - amenity ∈ {bar, pub, biergarten, nightclub} (bar / club modes; `access=private` is kept and filtered client-side)
-  - `osmium tags-filter` pre-step (both workflows): `nwr/shop=alcohol,wine,beverages,supermarket,convenience,cannabis,newsagent,kiosk,deli`
+  - `osmium tags-filter` pre-step (both workflows; the three extracts are filtered in parallel): `nwr/shop=alcohol,wine,beverages,supermarket,convenience,cannabis,newsagent,kiosk,deli`
     `nwr/amenity=coffeeshop,bar,pub,biergarten,nightclub` `nwr/cannabis` `nwr/cannabis:recreational` `nwr/drink:spirits`
   - nodes, ways (center = centroid of node locations / bbox center), multipolygon relations (bbox/centroid center).
 - Minified JSON. Expect a few MB total.
@@ -59,3 +76,9 @@ GitHub Pages. The app reads tiles first; Overpass is only a fallback.
 - If tiles say "no open place within 40 km", that's the answer (don't hit Overpass). Only fall back to Overpass when
   meta.json or a needed tile can't be fetched.
 - Service worker: tiles + meta network-first with cache fallback (already the default for same-origin GET), fine.
+- Countries (`countryOf()`): NL (rough polygon, checked first so it wins at the NL/DE border), UK (box minus
+  Ireland/France), DE (rough polygon `DE_POLY`; Belgium, Luxembourg, France, Switzerland, Austria, Czechia,
+  Poland and Denmark stay `null`). Opening hours use the country's public holidays: UK per nation, DE per
+  state (`deStateOf()`: Berlin/Hamburg/Bremen polygons, else the nearest of ~350 reference towns). Alcohol
+  mode in DE uses the UK rules (`'uk'` variant: kiosks/newsagents with drink:* tags, e.g. Spätis;
+  supermarkets count as selling spirits). Coffeeshop mode stays NL-only.

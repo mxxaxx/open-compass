@@ -31,8 +31,8 @@ jobs:
           live="https://mxxaxx.github.io/open-compass/tiles"
           if curl -fsS "$live/meta.json" -o /tmp/meta.json; then
             mkdir -p _site/tiles
-            python3 -c "import json;print('\n'.join(json.load(open('/tmp/meta.json'))['tiles']))" \
-              | xargs -P 16 -I{} curl -fsS --retry 2 "$live/{}.json" -o "_site/tiles/{}.json"
+            python3 -c "import json;m=json.load(open('/tmp/meta.json'));print('\n'.join(m['tiles']+[f'{d}/{k}' for d,ks in m.get('modes',{}).items() for k in ks]))" \
+              | xargs -P 16 -I{} curl -fsS --retry 2 --create-dirs "$live/{}.json" -o "_site/tiles/{}.json"
             cp /tmp/meta.json _site/tiles/meta.json
             curl -fsS "$live/NOTICE-overture.txt" -o _site/tiles/NOTICE-overture.txt || true  # licence notice, if any
             echo "Reused $(ls _site/tiles | wc -l) live tile files"

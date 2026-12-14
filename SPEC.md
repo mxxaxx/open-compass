@@ -6,7 +6,7 @@ Target: iPhone Safari, installed to home screen as a PWA. Must also work in desk
 pointing relative to north, with a note "no compass sensor").
 
 Two modes the user switches between (segmented toggle at top):
-- `alcohol`: nearest currently-open shop selling alcohol in NL or UK.
+- `alcohol`: nearest currently-open shop selling alcohol in NL, UK or Germany.
 - `cannabis`: nearest currently-open cannabis coffeeshop (NL only).
 
 ## File layout (repo root)
@@ -24,12 +24,12 @@ export const MODES = { alcohol: {...}, cannabis: {...} };
 // Returns places sorted by distance, ONLY those open at `now` (default new Date()).
 // Each: { id, name, lat, lon, distance /*m*/, bearing /*deg*/, kind /*human label e.g. "Supermarket", "Off-licence", "Coffeeshop"*/,
 //         closesAt /*Date|null*/, hoursKnown /*bool*/, address /*string|null*/ }
-export async function findOpenPlaces({ lat, lon, mode, now, signal }) -> Promise<{ places: Place[], radiusUsed: number, country: 'NL'|'UK'|null }>
+export async function findOpenPlaces({ lat, lon, mode, now, signal }) -> Promise<{ places: Place[], radiusUsed: number, country: 'NL'|'UK'|'DE'|null }>
 ```
 - Query Overpass API (POST to `https://overpass-api.de/api/interpreter`, fallback `https://overpass.kumi.systems/api/interpreter`, then `https://maps.mail.ru/osm/tools/overpass/api/interpreter`), `[out:json][timeout:25]`, `out center tags;` so ways/relations get a centre.
 - Search radius expands: 1500 m → 5000 m → 15000 m → 40000 m until at least one OPEN place is found.
 - Alcohol tags (nodes+ways): shop=alcohol|wine|beverages|supermarket|convenience; shop=kiosk is NOT included. Also include any shop with `drink:wine`/`drink:beer`/`drink:spirits` in yes|retail? Keep it simple: the shop list above, but EXCLUDE elements tagged `alcohol=no` or `drink:*`... only exclude `alcohol=no`. Also ensure NL convenience/supermarket count (in NL supermarkets sell beer/wine; spirits only in slijterij=shop=alcohol — all count).
-- Cannabis tags: `shop=cannabis`, `amenity=coffeeshop` (rare), and `cannabis=yes` / `cannabis=retail` on any node/way; restrict to NL by area query `area["ISO3166-1"="NL"][admin_level=2]` OR simpler: just search around the user and mark country from coordinates. If user is not in NL in cannabis mode, the UI shows "Coffeeshops are only in the Netherlands" — data.js exports `countryOf(lat, lon) -> 'NL'|'UK'|null` using rough bounding polygons (NL bbox ≈ lat 50.75–53.7, lon 3.2–7.25; UK ≈ lat 49.8–60.9, lon -8.7–1.8, Northern Ireland included). Bbox overlap is negligible; good enough.
+- Cannabis tags: `shop=cannabis`, `amenity=coffeeshop` (rare), and `cannabis=yes` / `cannabis=retail` on any node/way; restrict to NL by area query `area["ISO3166-1"="NL"][admin_level=2]` OR simpler: just search around the user and mark country from coordinates. If user is not in NL in cannabis mode, the UI shows "Coffeeshops are only in the Netherlands" — data.js exports `countryOf(lat, lon) -> 'NL'|'UK'|'DE'|null` using rough bounding polygons (DE: `DE_POLY`, NL wins at the border) (NL bbox ≈ lat 50.75–53.7, lon 3.2–7.25; UK ≈ lat 49.8–60.9, lon -8.7–1.8, Northern Ireland included). Bbox overlap is negligible; good enough.
 - Opening hours: use `opening_hours` lib with `{lat, lon, address: {country_code: 'nl'|'gb', state: ''}}` nominatim object for public holidays. Element is "open" if `oh.getState(now)` true. If tag is missing or unparseable: treat as UNKNOWN; such places are EXCLUDED by default (user wants only open places) — but if no hours-known open place is found within max radius, return nothing.
   Actually: include unknown-hours places only behind an option `includeUnknown` (default false) so the UI can offer a toggle later.
 - `closesAt` = `oh.getNextChange(now)` when open.
