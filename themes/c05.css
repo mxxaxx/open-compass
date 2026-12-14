@@ -1,0 +1,219 @@
+/* Open Compass look: c05 "Iridescent 3D" — a floating rainbow-tinted glass needle with a smoked tail
+   over a calm graphite stage, a glowing gem on the ring where the shop is, and a glass card below.
+   Owner note "a bit more clean": no brand row or extra glows, a plain liquor switch row, quieter
+   background, colour kept only for the needle, the gem and Directions. Fonts: Unbounded, Space Grotesk.
+   Every rule is scoped to html[data-theme="c05"]. */
+@import url("https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Space+Grotesk:wght@400;500;600&display=swap");
+
+html[data-theme="c05"] {
+  --ink: #07070b; --stage-1: #14141c; --stage-2: #0b0e14;
+  --cyan: #7cf3ff; --lilac: #b69cff; --pink: #ff8fd8; --mint: #9bffce; --pearl: #eef2ff; --violet: #7a62e8;
+  --holo: linear-gradient(100deg, var(--cyan), var(--lilac) 40%, var(--pink) 70%, var(--mint));
+  --bg: #0b0b10; --bg-2: #16161f; --bg-3: #1d1d28; --line: rgba(238, 242, 255, .1); --line-2: rgba(238, 242, 255, .18);
+  --text: #eef2ff; --text-2: #c4c7da; --muted: #8e90a6; --hair: rgba(238, 242, 255, .1);
+  --accent: #b69cff; --accent-rgb: 182, 156, 255; --accent-ink: #07070b; --accent-deep: #7a62e8;
+  --north: #eef2ff; --warn: #ff8fd8; --danger: #ff8fd8;
+  --font: "Space Grotesk", -apple-system, system-ui, sans-serif;
+  --display: "Unbounded", "Space Grotesk", system-ui, sans-serif;
+  --serif: var(--font);
+  color-scheme: dark;
+  background: #07070b;
+}
+html[data-theme="c05"] body[data-mode] { --accent: #b69cff; --accent-rgb: 182, 156, 255; --accent-ink: #07070b; --accent-deep: #7a62e8; }
+html[data-theme="c05"] body {
+  font-family: var(--font); color: var(--text);
+  background:
+    radial-gradient(90% 42% at 50% 30%, rgba(120, 110, 200, .13) 0%, transparent 65%),
+    linear-gradient(180deg, var(--stage-1), var(--ink) 55%, var(--stage-2)) fixed, var(--ink);
+}
+html[data-theme="c05"] body::before,
+html[data-theme="c05"] body::after { display: none; }
+html[data-theme="c05"] :focus-visible { outline-color: var(--cyan); }
+
+/* ---- header: glass segmented control with a pearl thumb, a plain liquor switch row ---- */
+html[data-theme="c05"] .top { flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 0 0; border: 0; }
+html[data-theme="c05"] .seg {
+  flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 0; padding: 4px; border-radius: 999px;
+  background: rgba(238, 242, 255, .06); border: 1px solid var(--line); box-shadow: none;
+}
+html[data-theme="c05"] .seg-thumb {
+  display: block; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 999px;
+  background: var(--pearl); box-shadow: 0 4px 14px rgba(0, 0, 0, .35), inset 0 1px 0 #fff;
+}
+html[data-theme="c05"] .seg-btn { height: 40px; font-family: var(--font); font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--muted); box-shadow: none; }
+html[data-theme="c05"] .seg-btn[aria-checked="true"] { color: var(--ink); box-shadow: none; }
+html[data-theme="c05"] #mode-select {
+  flex: 1; height: 50px; padding: 0 44px 0 22px; appearance: none; -webkit-appearance: none; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--pearl); font: 600 15px var(--font);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23b69cff' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") right 20px center / 12px 8px no-repeat, rgba(238, 242, 255, .06);
+}
+html[data-theme="c05"] #mode-select option { background: #16161f; color: var(--pearl); }
+html[data-theme="c05"] .icon-btn {
+  order: 1; width: 50px; height: 50px; margin: 0; color: var(--pearl);
+  background: rgba(238, 242, 255, .06); border: 1px solid var(--line);
+}
+html[data-theme="c05"] body[data-mode="cannabis"] .icon-btn { margin-left: 0; }
+html[data-theme="c05"] .filters { order: 2; flex: 1 0 100%; margin: 0; display: block; }
+html[data-theme="c05"] body[data-mode="cannabis"] .filters { display: none; }
+html[data-theme="c05"] .chip-switch,
+html[data-theme="c05"] .chip-switch[aria-checked="true"] {
+  width: 100%; height: 36px; padding: 0 2px 0 4px; gap: 8px; border: 0; background: none; box-shadow: none;
+  font-family: var(--font); font-style: normal; font-size: 14.5px; font-weight: 500; letter-spacing: 0; color: var(--pearl);
+}
+html[data-theme="c05"] .chip-switch > span:nth-child(2) { font-size: 0; }
+html[data-theme="c05"] .chip-switch > span:nth-child(2)::before { content: "Hard liquor only"; font-size: 14.5px; }
+html[data-theme="c05"] .chip-switch .knob {
+  display: block; margin-left: auto; width: 46px; height: 28px; border-radius: 999px;
+  background: rgba(238, 242, 255, .12); box-shadow: inset 0 0 0 1px var(--line);
+}
+html[data-theme="c05"] .chip-switch .knob::after { top: 4px; left: 4px; width: 20px; height: 20px; background: var(--pearl); opacity: .8; box-shadow: none; }
+html[data-theme="c05"] .chip-switch[aria-checked="true"] .knob { background: linear-gradient(120deg, var(--cyan), var(--lilac) 55%, var(--pink)); }
+html[data-theme="c05"] .chip-switch[aria-checked="true"] .knob::after { transform: translateX(18px); background: #fff; opacity: 1; }
+html[data-theme="c05"] .filter-hint { margin: -2px 0 0 4px; font-family: var(--font); font-style: normal; font-size: 12px; color: var(--muted); text-align: left; }
+
+/* ---- the dial: a fine holographic ring with ticks, no face ---- */
+html[data-theme="c05"] body[data-mode] { --dial: min(76vw, 36dvh, 340px); }
+html[data-theme="c05"] body[data-mode="alcohol"] { --dial: min(76vw, 33dvh, 340px); }
+html[data-theme="c05"] body[data-mode="alcohol"][data-spirits-hint] { --dial: min(76vw, 31dvh, 340px); }
+html[data-theme="c05"] .stage,
+html[data-theme="c05"] body[data-mode] .stage { padding-top: 2.4dvh; }
+html[data-theme="c05"] .dial-wrap { margin-top: 8px; background: none; box-shadow: none; }
+html[data-theme="c05"] .dial { inset: 0; background: radial-gradient(closest-side, rgba(182, 156, 255, .07), transparent); }
+html[data-theme="c05"] .dial-svg .face,
+html[data-theme="c05"] .dial-svg .ring-outer,
+html[data-theme="c05"] .dial-svg .ring-fine,
+html[data-theme="c05"] .dial-svg .ring-inner,
+html[data-theme="c05"] .dial-svg .rose,
+html[data-theme="c05"] .dial-svg .intercard,
+html[data-theme="c05"] .dial-svg .north-mark { display: none; }
+html[data-theme="c05"] #ticks line { stroke: rgba(142, 144, 166, .55); stroke-width: 1.6; }
+html[data-theme="c05"] #ticks line.major { stroke: rgba(238, 242, 255, .55); stroke-width: 3; }
+html[data-theme="c05"] #ticks line.north { stroke: var(--pearl); stroke-width: 4; }
+html[data-theme="c05"] .cardinals text { fill: var(--muted); font-family: var(--font); font-size: 22px; font-weight: 600; }
+html[data-theme="c05"] .cardinals .card-n { fill: var(--pearl); font-size: 22px; font-weight: 700; }
+html[data-theme="c05"] .glass {
+  inset: 0; background: conic-gradient(from 200deg, var(--cyan), var(--lilac), var(--pink), var(--mint), var(--cyan));
+  box-shadow: none; opacity: .75;
+  -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px), #000 100%, transparent 100%);
+          mask: radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px), #000 100%, transparent 100%);
+}
+html[data-theme="c05"] .lubber { display: none; }
+/* soft shadow pool under the needle */
+html[data-theme="c05"] .dial-wrap::after {
+  content: ""; position: absolute; left: 30%; right: 30%; bottom: 4%; height: 12%; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(182, 156, 255, .16), transparent); pointer-events: none;
+}
+/* the glass needle: iridescent front facets, smoked-glass tail, a gem on the ring at the shop */
+html[data-theme="c05"] .arrow {
+  left: 0; top: 0; width: 100%; height: 100%; margin: 0;
+  filter: drop-shadow(0 0 14px rgba(155, 140, 255, .3)) drop-shadow(5px 14px 10px rgba(0, 0, 0, .55));
+}
+html[data-theme="c05"] .arrow-body,
+html[data-theme="c05"] .arrow-shine { display: none; }
+html[data-theme="c05"] .arrow svg {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-12 -12 24 24'%3E%3Cdefs%3E%3CradialGradient id='g'%3E%3Cstop offset='0' stop-color='%237cf3ff' stop-opacity='.55'/%3E%3Cstop offset='1' stop-color='%237cf3ff' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle r='12' fill='url(%23g)'/%3E%3Cpath d='M0 -6 L6 0 L0 6 L-6 0Z' fill='%23aef8ff' stroke='%23fff' stroke-width='.9'/%3E%3C/svg%3E") 50% 0 / 9% auto no-repeat;
+  margin-top: -4.5%;
+}
+html[data-theme="c05"] .arrow::before,
+html[data-theme="c05"] .arrow::after { content: ""; position: absolute; left: 38%; width: 24%; }
+html[data-theme="c05"] .arrow::before {
+  top: 9%; height: 41%;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  background:
+    linear-gradient(118deg, transparent 38%, rgba(255, 255, 255, .55) 44%, transparent 50%, transparent 54%, rgba(255, 255, 255, .3) 57%, transparent 61%),
+    linear-gradient(90deg, rgba(255, 255, 255, .06) 50%, rgba(40, 26, 120, .38) 50%),
+    linear-gradient(165deg, #f4fbff 0%, #9af4ff 30%, #b9a4ff 62%, #ff9fdc 100%);
+}
+html[data-theme="c05"] .arrow::after {
+  top: 50%; height: 26%;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  background: linear-gradient(90deg, #2c2a44 50%, #17172a 50%), #1a1a2c;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2);
+}
+html[data-theme="c05"] .hub {
+  width: 6.5%; height: 6.5%; border: 0;
+  background: radial-gradient(circle, #1a1a2c 0 40%, #fff 44% 100%);
+  box-shadow: 0 0 10px rgba(182, 156, 255, .5);
+}
+html[data-theme="c05"] .sweep { background: conic-gradient(from 0deg, rgba(124, 243, 255, 0) 0deg, rgba(182, 156, 255, .25) 52deg, transparent 53deg); }
+
+/* ---- distance under the dial, then a glass card ---- */
+html[data-theme="c05"] .panel { align-items: stretch; justify-content: flex-start; text-align: left; padding-top: 1.4dvh; 
+  width: calc(100% + 32px); margin: 0 -16px; padding-left: 16px; padding-right: 16px; padding-bottom: 12px; }
+html[data-theme="c05"] .view-result { position: relative; z-index: 0; align-items: stretch; padding: 0 18px 14px; }
+html[data-theme="c05"] .view-result::before {
+  content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: 62px; bottom: 0; border-radius: 26px;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(160deg, #1c1c27, #111118) padding-box,
+    linear-gradient(120deg, rgba(124, 243, 255, .55), rgba(182, 156, 255, .45) 40%, rgba(255, 143, 216, .45) 70%, rgba(155, 255, 206, .5)) border-box;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, .35);
+}
+html[data-theme="c05"] .distance {
+  justify-content: center; align-items: baseline; gap: 4px; height: 62px; margin: 0 -18px; padding-bottom: 12px;
+  font-family: var(--display); font-size: 46px; font-weight: 600; line-height: 1; letter-spacing: -.03em;
+}
+html[data-theme="c05"] #dist-num { background: linear-gradient(180deg, #fff, #cfc6ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+html[data-theme="c05"] .distance .unit { font-family: var(--display); font-style: normal; font-size: 18px; font-weight: 600; color: var(--lilac); }
+html[data-theme="c05"] .place-name { margin-top: 18px; font-family: var(--display); font-size: 19px; font-weight: 600; letter-spacing: -.01em; line-height: 1.2; color: var(--pearl); }
+html[data-theme="c05"] .place-meta { justify-content: flex-start; margin-top: 4px; gap: 6px; font-size: 13.5px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
+html[data-theme="c05"] .place-meta .dot { opacity: 1; font-size: 0; }
+html[data-theme="c05"] .place-meta .dot::before { content: "·"; font-size: 13.5px; }
+html[data-theme="c05"] .open-pill,
+html[data-theme="c05"] .open-pill.soon,
+html[data-theme="c05"] .open-pill.unknown { padding: 0; background: none; box-shadow: none; font-size: 13.5px; font-weight: 400; color: var(--mint); }
+html[data-theme="c05"] .open-pill.soon { color: var(--pink); }
+html[data-theme="c05"] .open-pill.unknown { color: var(--muted); }
+html[data-theme="c05"] .place-addr { margin-top: 2px; font-size: 12.5px; color: var(--muted); opacity: .8; }
+html[data-theme="c05"] .btn-dir {
+  justify-content: center; margin-top: 14px; height: 48px; padding: 0 18px; gap: 8px; border: 0; border-radius: 16px; color: var(--ink);
+  background: linear-gradient(120deg, var(--cyan), var(--lilac) 55%, var(--pink));
+  box-shadow: 0 8px 22px rgba(124, 243, 255, .2), inset 0 1px 0 rgba(255, 255, 255, .7);
+  font-family: var(--font); font-size: 15px; font-weight: 600; letter-spacing: 0; text-transform: none;
+}
+html[data-theme="c05"] .btn-dir svg { width: 15px; height: 15px; }
+html[data-theme="c05"] .btn-dir:active { filter: brightness(.92); background: linear-gradient(120deg, var(--cyan), var(--lilac) 55%, var(--pink)); }
+html[data-theme="c05"] .alts { gap: 2px; margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--line); }
+html[data-theme="c05"] .alt { min-height: 50px; padding: 6px 2px; gap: 12px; border: 0; border-radius: 12px; background: none; }
+html[data-theme="c05"] .alt:active { background: rgba(238, 242, 255, .05); }
+html[data-theme="c05"] .alt-arrow {
+  width: 30px; height: 30px; padding: 7px; border-radius: 50%; color: var(--lilac);
+  background: rgba(238, 242, 255, .06); box-shadow: inset 0 0 0 1px var(--line);
+}
+html[data-theme="c05"] .alt-name { font-family: var(--font); font-size: 14.5px; font-weight: 600; color: var(--pearl); }
+html[data-theme="c05"] .alt-name small { margin-top: 1px; font-family: var(--font); font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
+html[data-theme="c05"] .alt-dist { font-family: var(--display); font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--pearl); opacity: .85; }
+
+/* ---- start / busy / messages ---- */
+html[data-theme="c05"] .view-idle,
+html[data-theme="c05"] .view-msg { align-items: center; text-align: center; }
+html[data-theme="c05"] .title { font-family: var(--display); font-size: 30px; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; text-align: center; }
+html[data-theme="c05"] .title em { font-style: normal; background: linear-gradient(100deg, var(--cyan), var(--lilac) 50%, var(--pink)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+html[data-theme="c05"] .sub { margin: 10px 0 20px; font-size: 15px; color: var(--muted); text-align: center; }
+html[data-theme="c05"] .btn-primary {
+  min-width: 220px; height: 52px; border-radius: 16px; color: var(--ink);
+  background: linear-gradient(120deg, var(--cyan), var(--lilac) 55%, var(--pink));
+  box-shadow: 0 8px 22px rgba(124, 243, 255, .2), inset 0 1px 0 rgba(255, 255, 255, .7);
+  font-family: var(--font); font-size: 17px; font-weight: 600; letter-spacing: 0;
+}
+html[data-theme="c05"] .fine { text-align: center; color: var(--muted); }
+html[data-theme="c05"] .busy-text { font-family: var(--font); font-style: normal; font-weight: 500; color: var(--text-2); }
+html[data-theme="c05"] .msg-title { font-family: var(--display); font-size: 20px; font-weight: 600; }
+html[data-theme="c05"] body[data-state="error"] .msg-title { color: var(--pink); }
+html[data-theme="c05"] .msg-body { color: var(--muted); }
+html[data-theme="c05"] .note,
+html[data-theme="c05"] .note[data-action="compass"] {
+  align-self: center; padding: 0; border: 0; background: none; font-family: var(--font); font-style: normal; font-size: 12px; color: var(--muted);
+}
+html[data-theme="c05"] .note[data-action="compass"] { padding: 9px 16px; border-radius: 999px; font-weight: 600; color: var(--pearl); background: rgba(238, 242, 255, .06); box-shadow: inset 0 0 0 1px var(--line); }
+html[data-theme="c05"] details.foot summary { border-color: var(--line-2); color: var(--muted); font: 600 13px/1 var(--font); }
+html[data-theme="c05"] .foot-body { color: var(--muted); }
+
+@media (max-height: 700px) {
+  html[data-theme="c05"] body[data-mode] { --dial: min(68vw, 30dvh, 340px); }
+  html[data-theme="c05"] .distance { font-size: 38px; height: 52px; }
+  html[data-theme="c05"] .view-result::before { top: 52px; }
+}
+
+/* long shop names must ellipsize, not widen the list */
+html[data-theme="c05"] .alts { grid-template-columns: minmax(0, 1fr); }

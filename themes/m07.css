@@ -1,0 +1,264 @@
+@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Inter+Tight:wght@400;500;600;700&display=swap");
+/* ==========================================================================
+   Open Compass theme m07 — "Split field"
+   The screen is cut in two: a bold ultramarine field on top holding a white
+   needle dial, plain white paper below with the distance, shop and a blue
+   Directions slab that ties the halves together. Coffeeshop mode = green field.
+   Every rule is scoped under html[data-theme="m07"].
+   ========================================================================== */
+html[data-theme="m07"],
+html[data-theme="m07"] body {
+  --field: #1f3fd1;
+  --field-deep: #1532b4;
+  --paper: #ffffff;
+  --ink: #0b1026;
+  --mute: #6b7186;
+  --hair: #e6e8ef;
+  --open: #0f8f63;
+  --soon: #d3214b;
+  --bg: #ffffff;
+  --bg-2: #f4f5f9;
+  --bg-3: #e6e8ef;
+  --line: #e6e8ef;
+  --line-2: #cfd3de;
+  --text: #0b1026;
+  --text-2: #3a4058;
+  --muted: #6b7186;
+  --accent: #1f3fd1;
+  --accent-rgb: 31, 63, 209;
+  --accent-ink: #ffffff;
+  --accent-deep: #1532b4;
+  --north: #ffffff;
+  --danger: #d3214b;
+  --warn: #d3214b;
+  --brass: #ffffff;
+  --brass-hi: #ffffff;
+  --font: "Inter Tight", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  --grot: "Space Grotesk", "Inter Tight", -apple-system, sans-serif;
+  --serif: var(--font);
+  --cut: 22px; /* how far the blue field reaches below the dial */
+  color-scheme: light;
+}
+html[data-theme="m07"] body[data-mode="cannabis"] {
+  --field: #0e7c56;
+  --field-deep: #0a6345;
+  --accent: #0e7c56;
+  --accent-rgb: 14, 124, 86;
+  --accent-deep: #0a6345;
+}
+html[data-theme="m07"] { background: var(--paper); }
+/* body stays transparent so the field (z-index:-1, painted above the root background) shows */
+html[data-theme="m07"] body { background: transparent; color: var(--ink); }
+html[data-theme="m07"] body::after { display: none; }
+/* the blue field: fills the top of the screen down to just under the dial */
+html[data-theme="m07"] body::before { display: none; }
+html[data-theme="m07"] .dial-wrap::before {
+  content: ""; position: absolute; z-index: -1;
+  left: calc(50% - 50vw); width: 100vw;
+  top: -100vh; bottom: calc(var(--cut) * -1);
+  background: var(--field);
+  transition: background-color .35s;
+  pointer-events: none;
+}
+html[data-theme="m07"] :focus-visible { outline-color: var(--field); }
+html[data-theme="m07"] .app { padding-left: calc(var(--sal) + 20px); padding-right: calc(var(--sar) + 20px); }
+
+/* ---------- header (white on the field) ---------- */
+html[data-theme="m07"] .top { gap: 10px; align-items: center; padding-bottom: 0; border: 0; position: relative; z-index: 1; }
+html[data-theme="m07"] .seg {
+  flex: none; display: grid; grid-template-columns: auto auto; gap: 0;
+  padding: 3px; border: 1.5px solid rgba(255, 255, 255, .55); border-radius: 999px;
+  background: none; box-shadow: none;
+}
+html[data-theme="m07"] .seg-btn {
+  height: 34px; padding: 0 15px; border-radius: 999px;
+  font: 600 14px/1 var(--font); font-style: normal; letter-spacing: 0;
+  color: rgba(255, 255, 255, .82); box-shadow: none;
+  transition: color .2s, background-color .2s;
+}
+html[data-theme="m07"] .seg-btn[aria-checked="true"] { background: #fff; color: var(--field); box-shadow: none; }
+html[data-theme="m07"] .seg-btn:focus-visible { outline-color: #fff; outline-offset: 2px; }
+html[data-theme="m07"] .filters { margin: 0 0 0 auto; }
+html[data-theme="m07"] .chip-switch {
+  height: 34px; gap: 8px; padding: 0;
+  font: 500 13px/1 var(--font); font-style: normal; letter-spacing: 0; color: rgba(255, 255, 255, .9);
+}
+html[data-theme="m07"] .chip-switch[aria-checked="true"] { color: #fff; background: none; box-shadow: none; }
+html[data-theme="m07"] .chip-switch .knob {
+  display: block; order: -1; flex: none;
+  width: 34px; height: 20px; margin: 0;
+  border: 1.5px solid rgba(255, 255, 255, .6); border-radius: 999px;
+  background: none; box-shadow: none;
+}
+html[data-theme="m07"] .chip-switch .knob::after { top: 3px; left: 3px; width: 11px; height: 11px; background: #fff; box-shadow: none; }
+html[data-theme="m07"] .chip-switch[aria-checked="true"] .knob { background: #fff; border-color: #fff; }
+html[data-theme="m07"] .chip-switch[aria-checked="true"] .knob::after { transform: translateX(14px); background: var(--field); }
+html[data-theme="m07"] .chip-switch:focus-visible { outline-color: #fff; }
+html[data-theme="m07"] .icon-btn { width: 30px; height: 34px; margin: 0 -4px 0 0; color: #fff; background: none; border: 0; }
+html[data-theme="m07"] body[data-mode="cannabis"] .icon-btn { margin-left: auto; }
+html[data-theme="m07"] .icon-btn:focus-visible { outline-color: #fff; }
+html[data-theme="m07"] .filter-hint { position: relative; z-index: 1; margin-top: 8px; font: 500 11.5px/1.3 var(--font); font-style: normal; color: rgba(255, 255, 255, .75); text-align: right; }
+
+html[data-theme="m07"] #mode-select {
+  -webkit-appearance: none; appearance: none;
+  height: 40px; padding: 0 34px 0 16px;
+  border: 1.5px solid rgba(255, 255, 255, .55); border-radius: 999px;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1 5 5 9 1' fill='none' stroke='%230b1026' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 14px center;
+  color: var(--ink);
+  font: 600 14px/1 var(--font);
+}
+
+/* ---------- the dial: white ticks, white blade + counterweight ---------- */
+html[data-theme="m07"] body[data-mode] { --dial: min(84vw, 38dvh, 400px); }
+html[data-theme="m07"] body[data-mode="alcohol"][data-spirits-hint] { --dial: min(84vw, 35dvh, 400px); }
+html[data-theme="m07"] .stage,
+html[data-theme="m07"] body[data-mode] .stage { padding-top: 2.4dvh; }
+html[data-theme="m07"] .dial-wrap { background: none; box-shadow: none; }
+html[data-theme="m07"] .dial { inset: 0; }
+html[data-theme="m07"] .dial-svg .face { fill: none; }
+html[data-theme="m07"] .dial-svg .ring-outer { r: 166px; stroke: rgba(255, 255, 255, .2); stroke-width: 1.2; }
+html[data-theme="m07"] .dial-svg .ring-fine,
+html[data-theme="m07"] .dial-svg .ring-inner,
+html[data-theme="m07"] .dial-svg .rose,
+html[data-theme="m07"] .dial-svg .intercard,
+html[data-theme="m07"] .dial-svg .north-mark,
+html[data-theme="m07"] .cardinals text:not(.card-n) { display: none; }
+html[data-theme="m07"] #ticks line { stroke: #fff; stroke-linecap: round; }
+html[data-theme="m07"] #ticks line:not(.major) { stroke-width: 1.8; opacity: .35; }
+html[data-theme="m07"] #ticks line.major { stroke-width: 2.6; opacity: 1; }
+html[data-theme="m07"] #ticks line.north { stroke-width: 4; }
+html[data-theme="m07"] .cardinals .card-n { fill: #fff; font-family: var(--grot); font-weight: 700; font-size: 21px; }
+html[data-theme="m07"] .glass { display: none; }
+html[data-theme="m07"] .lubber {
+  top: -3.4%; width: 4.6%; height: 3.6%;
+  background: #fff; clip-path: polygon(0 0, 100% 0, 50% 100%); border-radius: 0; filter: none;
+}
+html[data-theme="m07"] .hub {
+  width: 9.4%; height: 9.4%; border: 0; box-shadow: none;
+  background: radial-gradient(circle, var(--field) 0 33%, #fff 35%);
+}
+html[data-theme="m07"] .arrow svg { visibility: hidden; }
+/* 1 unit = 1% of the radius */
+html[data-theme="m07"] .arrow {
+  width: 50%; height: 100%; margin-left: -25%; margin-top: -50%;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -100 100 200'%3E%3Cpath d='M0 -90.5 L7.4 -13.3 L0 -8 L-7.4 -13.3 Z' fill='%23ffffff'/%3E%3Cpath d='M0 8 L6 13.3 L4 41.3 L-4 41.3 L-6 13.3 Z' fill='%23ffffff' fill-opacity='.32'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+html[data-theme="m07"] .sweep {
+  background: conic-gradient(from 0deg, rgba(255, 255, 255, 0) 0deg, rgba(255, 255, 255, .32) 52deg, transparent 53deg);
+  -webkit-mask: radial-gradient(closest-side, transparent 10%, #000 11%, #000 83%, transparent 84%);
+          mask: radial-gradient(closest-side, transparent 10%, #000 11%, #000 83%, transparent 84%);
+}
+
+/* ---------- the paper half ---------- */
+html[data-theme="m07"] .panel { align-items: stretch; text-align: left; padding-top: calc(var(--cut) + 18px); justify-content: flex-start; }
+html[data-theme="m07"] .view-result,
+html[data-theme="m07"] .view-idle { align-items: flex-start; }
+html[data-theme="m07"] .distance {
+  justify-content: flex-start; gap: 4px;
+  font: 500 clamp(60px, 19vw, 76px)/.82 var(--grot); letter-spacing: -.04em; color: var(--ink);
+}
+html[data-theme="m07"] .distance .unit { font: 500 .34em/1 var(--grot); font-style: normal; letter-spacing: -.01em; color: var(--mute); margin-left: 2px; }
+html[data-theme="m07"] .place-name { margin-top: 14px; font: 600 22px/1.15 var(--font); letter-spacing: -.015em; color: var(--ink); }
+html[data-theme="m07"] .place-meta {
+  margin-top: 5px; gap: 7px; justify-content: flex-start;
+  font: 500 14px/1.3 var(--font); letter-spacing: 0; text-transform: none; color: var(--mute);
+}
+html[data-theme="m07"] .dot { opacity: 1; font-size: 14px; color: var(--mute); }
+html[data-theme="m07"] .dot { font-size: 0; }
+html[data-theme="m07"] .dot::before { content: "·"; font-size: 14px; }
+html[data-theme="m07"] .open-pill,
+html[data-theme="m07"] .open-pill.soon,
+html[data-theme="m07"] .open-pill.unknown {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 0; background: none; box-shadow: none; border-radius: 0;
+  font: 600 14px/1.3 var(--font); letter-spacing: 0; color: var(--open);
+}
+html[data-theme="m07"] .open-pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+html[data-theme="m07"] .open-pill.soon { color: var(--soon); }
+html[data-theme="m07"] .open-pill.unknown { color: var(--mute); font-weight: 500; }
+html[data-theme="m07"] .open-pill.unknown::before { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
+html[data-theme="m07"] .place-addr { margin-top: 2px; font: 400 13px/1.3 var(--font); color: var(--mute); }
+
+html[data-theme="m07"] .btn-dir {
+  align-self: stretch;
+  margin-top: 16px; height: 54px; padding: 0 18px; gap: 10px;
+  display: flex; justify-content: flex-start;
+  border: 0; border-radius: 4px;
+  background: var(--field); color: #fff;
+  font: 600 16px/1 var(--font); letter-spacing: 0; text-transform: none;
+  transition: background-color .35s, transform .15s;
+}
+html[data-theme="m07"] .btn-dir svg { width: 17px; height: 17px; }
+html[data-theme="m07"] .btn-dir::after { content: "\2192"; margin-left: auto; font: 400 20px/1 var(--font); opacity: .85; }
+html[data-theme="m07"] .btn-dir:active { background: var(--field-deep); }
+
+html[data-theme="m07"] .alts { margin-top: 16px; gap: 0; border-top: 1px solid var(--hair); }
+html[data-theme="m07"] .alt {
+  min-height: 56px; padding: 11px 0; gap: 12px;
+  border: 0; border-bottom: 1px solid var(--hair); border-radius: 0; background: none;
+}
+html[data-theme="m07"] .alt:active { background: var(--bg-2); }
+html[data-theme="m07"] .alt-arrow { width: 22px; height: 22px; padding: 4px; border-radius: 50%; background: var(--field); color: #fff; }
+html[data-theme="m07"] .alt-name { font: 600 15px/1.2 var(--font); letter-spacing: 0; color: var(--ink); }
+html[data-theme="m07"] .alt-name small { margin-top: 3px; font: 500 13px/1.2 var(--font); letter-spacing: 0; text-transform: none; color: var(--mute); }
+html[data-theme="m07"] .alt-dist { font: 500 17px/1 var(--grot); letter-spacing: -.02em; color: var(--ink); }
+
+/* start screen */
+html[data-theme="m07"] .title { font: 500 38px/1 var(--grot); letter-spacing: -.04em; text-align: left; color: var(--ink); }
+html[data-theme="m07"] .title em { font-style: normal; color: var(--field); }
+html[data-theme="m07"] .sub { margin: 10px 0 20px; font: 500 16px/1.4 var(--font); color: var(--mute); text-align: left; }
+html[data-theme="m07"] .btn-primary {
+  align-self: stretch; min-width: 0; height: 54px; padding: 0 18px;
+  border: 0; border-radius: 4px;
+  background: var(--field); color: #fff;
+  font: 600 17px/1 var(--font); letter-spacing: 0; box-shadow: none;
+}
+html[data-theme="m07"] .btn-primary:focus-visible { outline-color: var(--ink); }
+html[data-theme="m07"] .fine { font: 500 12px/1.45 var(--font); color: #9aa0b2; text-align: left; }
+html[data-theme="m07"] .busy-text { font: 500 13px/1.3 var(--grot); font-style: normal; letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+
+/* messages */
+html[data-theme="m07"] .view-msg { align-items: flex-start; text-align: left; }
+html[data-theme="m07"] .msg-emoji { font-size: 28px; background: none; border: 0; box-shadow: none; width: auto; height: auto; }
+html[data-theme="m07"] .msg-title { font: 500 26px/1.1 var(--grot); letter-spacing: -.03em; color: var(--ink); }
+html[data-theme="m07"] body[data-state="error"] .msg-title { color: var(--ink); }
+html[data-theme="m07"] body[data-state="error"] .msg-emoji { background: none; }
+html[data-theme="m07"] .msg-body { font: 500 15px/1.45 var(--font); color: var(--mute); }
+html[data-theme="m07"] .msg-body b { color: var(--ink); font-weight: 600; }
+html[data-theme="m07"] .view-msg .btn-primary { height: 50px; font-size: 16px; }
+
+/* note + footer */
+html[data-theme="m07"] .note {
+  align-self: flex-start; padding: 0; background: none; border: 0;
+  font: 500 11px/1.3 var(--grot); font-style: normal; letter-spacing: .1em; text-transform: uppercase; color: #9aa0b2;
+}
+html[data-theme="m07"] .note[data-action="compass"] {
+  padding: 9px 14px; min-height: 0; border: 0; border-radius: 4px; background: var(--field);
+  font: 600 13px/1 var(--font); letter-spacing: 0; text-transform: none; color: #fff;
+}
+html[data-theme="m07"] details.foot summary {
+  border: 1px solid var(--line-2); color: var(--mute);
+  font: 500 13px/1 var(--grot); font-style: normal;
+}
+html[data-theme="m07"] .foot-body { font: 500 10.5px/1.4 var(--font); color: #9aa0b2; }
+html[data-theme="m07"] .foot a { color: #9aa0b2; }
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-theme="m07"] .seg-btn:not([aria-checked="true"]):hover { color: #fff; background: rgba(255, 255, 255, .1); }
+  html[data-theme="m07"] .chip-switch:hover { color: #fff; }
+  html[data-theme="m07"] .btn-dir:hover,
+  html[data-theme="m07"] .btn-primary:hover { background: var(--field-deep); filter: none; }
+  html[data-theme="m07"] .alt:hover { background: var(--bg-2); border-color: var(--hair); }
+}
+@media (max-height: 700px) {
+  html[data-theme="m07"] body[data-mode] { --dial: min(72vw, 31dvh, 400px); }
+  html[data-theme="m07"],
+  html[data-theme="m07"] body { --cut: 14px; }
+  html[data-theme="m07"] .distance { font-size: 56px; }
+  html[data-theme="m07"] .btn-dir { height: 44px; margin-top: 10px; }
+}
+/* landscape: field becomes the left column */
+@media (orientation: landscape) and (max-height: 560px) {
+  html[data-theme="m07"] .dial-wrap::before { top: -100vh; bottom: -100vh; left: -100vw; width: auto; right: calc(var(--cut) * -1); }
+  html[data-theme="m07"] .panel { padding-top: 0; }
+}

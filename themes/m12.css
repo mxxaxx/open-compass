@@ -1,0 +1,297 @@
+/* ==========================================================================
+   Theme m12 "Lilac light": bright, calm white-and-lilac screen. A single thin
+   violet needle with a filled lozenge tip on a floating white dial; rounded
+   Nunito / M PLUS Rounded type. Every rule is scoped to html[data-theme="m12"].
+   ========================================================================== */
+@import url("https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@300;400;500;700&family=Nunito:wght@400;600;700;800&display=swap");
+
+html[data-theme="m12"] { color-scheme: light; }
+html[data-theme="m12"] body,
+html[data-theme="m12"] body[data-mode] {
+  --paper: #FCFAFF;
+  --white: #FFFFFF;
+  --mist: #F3EEFB;
+  --haze: #E6DDF4;
+  --wisteria: #A68BD6;
+  --violet: #6E54A8;
+  --ink: #2D2540;
+  --slate: #8C84A3;
+  --pale: #ACA4BE;
+  --open: #4F9179;
+  --bg: var(--paper);
+  --bg-2: var(--mist);
+  --bg-3: var(--haze);
+  --line: var(--haze);
+  --line-2: #d8cced;
+  --text: var(--ink);
+  --text-2: #6f6787;
+  --muted: var(--slate);
+  --accent: var(--violet);
+  --accent-rgb: 110, 84, 168;
+  --accent-deep: #5a4490;
+  --accent-ink: #ffffff;
+  --north: var(--violet);
+  --danger: #B0577E;
+  --warn: #B0577E;
+  --font: "Nunito", "M PLUS Rounded 1c", -apple-system, system-ui, sans-serif;
+  --round: "M PLUS Rounded 1c", "Nunito", -apple-system, system-ui, sans-serif;
+  --dial: min(74vw, 35dvh, 360px);
+}
+html[data-theme="m12"] body[data-mode="alcohol"],
+html[data-theme="m12"] body[data-mode="alcohol"][data-spirits-hint] { --dial: min(70vw, 31dvh, 360px); }
+html[data-theme="m12"],
+html[data-theme="m12"] body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+}
+html[data-theme="m12"] body::before {
+  inset: 0; height: auto;
+  background: radial-gradient(120% 55% at 50% 33%, #F4ECFF 0%, rgba(252,250,255,0) 62%);
+  -webkit-mask: none; mask: none;
+}
+html[data-theme="m12"] body::after { display: none; }
+html[data-theme="m12"] :focus-visible { outline: 2px solid var(--wisteria); outline-offset: 3px; }
+
+/* ---------- header: wordmark + soft pill switch ---------- */
+html[data-theme="m12"] .top {
+  flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 6px 0 0; border-bottom: 0;
+}
+html[data-theme="m12"] .top::before {
+  content: "Open compass";
+  margin-right: auto;
+  font: 500 12px/1 var(--round); letter-spacing: .16em; text-transform: uppercase; white-space: nowrap;
+  background: linear-gradient(90deg, var(--violet) 0 37%, var(--slate) 37%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+html[data-theme="m12"] .top:has(.icon-btn:not([hidden]))::before { letter-spacing: .1em; font-size: 11px; }
+html[data-theme="m12"] .seg {
+  flex: none;
+  display: grid; grid-template-columns: auto auto; gap: 2px;
+  padding: 4px; border: 0; border-radius: 999px;
+  background: var(--mist); box-shadow: none;
+}
+html[data-theme="m12"] .seg-thumb,
+html[data-theme="m12"] .seg-emoji { display: none; }
+html[data-theme="m12"] .seg-btn {
+  height: 32px; padding: 0 14px; border-radius: 999px;
+  font: 700 13px/1 var(--font); letter-spacing: 0; font-style: normal;
+  color: var(--slate); background: none; box-shadow: none;
+  transition: color .25s var(--ease-out), background-color .25s, box-shadow .25s;
+}
+html[data-theme="m12"] .seg-btn[aria-checked="true"] {
+  color: var(--violet); background: var(--white);
+  box-shadow: 0 1px 2px rgba(80,60,130,.08), 0 4px 14px rgba(110,84,168,.12);
+}
+html[data-theme="m12"] #mode-select {
+  -webkit-appearance: none; appearance: none;
+  flex: none; height: 40px; max-width: 60%;
+  padding: 0 34px 0 16px;
+  border: 0; border-radius: 999px;
+  background: var(--mist) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%236E54A8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 14px center / 11px 7px no-repeat;
+  color: var(--violet); font: 700 14px var(--font);
+}
+html[data-theme="m12"] .icon-btn,
+html[data-theme="m12"] body[data-mode] .icon-btn {
+  width: 36px; height: 36px; margin-left: 0;
+  border: 0; border-radius: 50%;
+  background: var(--mist); color: var(--violet);
+}
+html[data-theme="m12"] .icon-btn svg { width: 17px; height: 17px; }
+html[data-theme="m12"] .icon-btn:active { background: var(--haze); color: var(--violet); }
+
+html[data-theme="m12"] .filters { order: 3; flex: 1 0 100%; display: flex; margin: 12px 0 0; }
+html[data-theme="m12"] body[data-mode]:not([data-mode="alcohol"]) .filters { display: none; }
+html[data-theme="m12"] .chip-switch,
+html[data-theme="m12"] .chip-switch[aria-checked="true"] {
+  width: 100%; height: auto; min-height: 40px;
+  justify-content: flex-start; align-items: center; gap: 0;
+  padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none;
+  font: 600 14px/1.2 var(--font); font-style: normal; letter-spacing: 0; text-align: left;
+  color: #6f6787;
+}
+html[data-theme="m12"] .chip-switch > span:not([class]) { display: flex; flex-direction: column; font-size: 0; }
+html[data-theme="m12"] .chip-switch > span:not([class])::before { content: "Hard liquor only"; font-size: 14px; }
+html[data-theme="m12"] .chip-switch > span:not([class])::after {
+  content: "Slijterijen only. Supermarkets don't sell spirits";
+  margin-top: 5px; font: 600 12px/1.2 var(--font); color: var(--pale);
+}
+html[data-theme="m12"] .chip-switch[aria-checked="true"] > span:not([class])::before { color: var(--ink); }
+html[data-theme="m12"] .chip-switch .knob {
+  display: block; margin-left: auto; flex: none;
+  width: 42px; height: 24px; border-radius: 999px;
+  background: var(--haze); box-shadow: none;
+}
+html[data-theme="m12"] .chip-switch .knob::after {
+  top: 3px; left: 3px; width: 18px; height: 18px;
+  background: var(--white); box-shadow: 0 1px 3px rgba(60,40,100,.2);
+}
+html[data-theme="m12"] .chip-switch[aria-checked="true"] .knob { background: var(--wisteria); }
+html[data-theme="m12"] .chip-switch[aria-checked="true"] .knob::after { transform: translateX(18px); background: var(--white); }
+html[data-theme="m12"] .filter-hint { display: none !important; }
+
+/* ---------- the dial: floating white disc, lilac ticks ---------- */
+html[data-theme="m12"] .stage,
+html[data-theme="m12"] body[data-mode] .stage { padding-top: 3dvh; }
+html[data-theme="m12"] body[data-mode="alcohol"] .stage { padding-top: 2.2dvh; }
+html[data-theme="m12"] .dial-wrap {
+  background: radial-gradient(circle, #fff 0 85%, #F5F0FC 100%);
+  box-shadow: 0 0 0 1px var(--haze), 0 14px 34px rgba(110,84,168,.13), 0 2px 6px rgba(110,84,168,.05);
+}
+html[data-theme="m12"] .dial { inset: 0; }
+html[data-theme="m12"] .dial-svg .face { fill: transparent; }
+html[data-theme="m12"] .dial-svg .ring-outer,
+html[data-theme="m12"] .dial-svg .ring-fine,
+html[data-theme="m12"] .dial-svg .ring-inner,
+html[data-theme="m12"] .dial-svg .rose,
+html[data-theme="m12"] .dial-svg .intercard,
+html[data-theme="m12"] .dial-svg .north-mark { display: none; }
+html[data-theme="m12"] #ticks line { stroke: #D3C6EA; stroke-width: 1.4; stroke-linecap: round; }
+html[data-theme="m12"] #ticks line.major { stroke: #C3B3E2; stroke-width: 2.6; }
+html[data-theme="m12"] #ticks line.north { stroke: var(--wisteria); stroke-width: 3.4; }
+html[data-theme="m12"] .cardinals text { fill: var(--slate); font-family: var(--round); font-weight: 500; font-size: 18px; }
+html[data-theme="m12"] .cardinals .card-n { fill: var(--violet); font-weight: 700; font-size: 20px; }
+html[data-theme="m12"] .glass { display: none; }
+html[data-theme="m12"] .lubber {
+  top: -18px; width: 14px; height: 10px;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  border-radius: 0; background: var(--violet); filter: none;
+}
+
+/* thin violet needle with a lozenge tip that stops short of the ticks (dial coords -200..200) */
+html[data-theme="m12"] .arrow svg { display: none; }
+html[data-theme="m12"] .arrow::before {
+  content: "";
+  position: absolute;
+  top: -4.348%; bottom: -4.348%; left: -58.696%; right: -58.696%;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-200 -200 400 400'%3E%3Ccircle cy='-144' r='23' fill='%23A68BD6' opacity='.18'/%3E%3Cline x1='0' y1='24' x2='0' y2='-122' stroke='%236E54A8' stroke-width='3.2' stroke-linecap='round'/%3E%3Cpath d='M0 -164 L11.5 -139 L0 -119 L-11.5 -139 Z' fill='%236E54A8' stroke='%236E54A8' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+html[data-theme="m12"] .hub {
+  width: 18px; height: 18px;
+  border: 3px solid var(--violet);
+  background: var(--white);
+  box-shadow: 0 0 0 3px rgba(255,255,255,.8);
+}
+html[data-theme="m12"] .sweep {
+  background: conic-gradient(from 0deg, rgba(166,139,214,0) 0deg, rgba(166,139,214,.3) 52deg, transparent 53deg);
+}
+
+/* ---------- result: centred, airy ---------- */
+html[data-theme="m12"] .panel { padding-top: 2.4dvh; align-items: center; text-align: center; }
+html[data-theme="m12"] .view-result,
+html[data-theme="m12"] .view-idle,
+html[data-theme="m12"] .view-msg { align-items: center; text-align: center; }
+html[data-theme="m12"] .distance {
+  justify-content: center; gap: 4px;
+  font: 300 52px/1 var(--round); letter-spacing: -.02em; color: var(--ink);
+}
+html[data-theme="m12"] .distance .unit { font: 500 18px/1 var(--round); font-style: normal; letter-spacing: 0; color: var(--slate); }
+html[data-theme="m12"] .place-name {
+  margin-top: 6px;
+  font: 800 23px/1.2 var(--font); letter-spacing: -.01em; color: var(--ink);
+}
+html[data-theme="m12"] .place-meta {
+  margin-top: 4px; gap: 6px; justify-content: center;
+  font: 600 14px/1.3 var(--font); letter-spacing: 0; text-transform: none; color: var(--slate);
+}
+html[data-theme="m12"] .place-meta .dot { opacity: 1; font-size: 0; }
+html[data-theme="m12"] .place-meta .dot::before { content: "·"; font-size: 14px; }
+html[data-theme="m12"] .open-pill,
+html[data-theme="m12"] .open-pill.soon,
+html[data-theme="m12"] .open-pill.unknown {
+  padding: 0; background: none; box-shadow: none;
+  font: 600 14px/1.3 var(--font); letter-spacing: 0; text-transform: none; color: var(--open);
+}
+html[data-theme="m12"] .open-pill.soon { color: var(--warn); }
+html[data-theme="m12"] .open-pill.unknown { color: var(--slate); }
+html[data-theme="m12"] .place-addr { margin-top: 3px; font: 600 12.5px/1.3 var(--font); color: var(--pale); }
+html[data-theme="m12"] .btn-dir {
+  margin-top: 14px; height: 46px; padding: 0 30px; gap: 9px;
+  border: 0; border-radius: 999px;
+  background: var(--violet); color: #fff;
+  font: 800 15px/1 var(--font); letter-spacing: 0; text-transform: none;
+  box-shadow: 0 8px 24px rgba(110,84,168,.28);
+}
+html[data-theme="m12"] .btn-dir svg { width: 15px; height: 15px; }
+html[data-theme="m12"] .btn-dir:active { background: #5f4795; }
+
+html[data-theme="m12"] .alts {
+  margin-top: 16px; gap: 0; text-align: left;
+  border-top: 1px solid var(--haze);
+}
+html[data-theme="m12"] .alt {
+  min-height: 0; gap: 14px;
+  padding: 11px 2px;
+  border: 0; border-bottom: 1px solid var(--haze); border-radius: 0;
+  background: none; color: var(--ink);
+}
+html[data-theme="m12"] .alt:active { background: rgba(243,238,251,.7); }
+html[data-theme="m12"] .alt-arrow {
+  width: 30px; height: 30px; padding: 7px;
+  border-radius: 50%;
+  background: var(--mist); color: var(--violet);
+}
+html[data-theme="m12"] .alt-name { font: 700 15px/1.2 var(--font); letter-spacing: 0; color: var(--ink); }
+html[data-theme="m12"] .alt-name small {
+  margin-top: 2px;
+  font: 600 12.5px/1.3 var(--font); letter-spacing: 0; text-transform: none; color: var(--slate);
+}
+html[data-theme="m12"] .alt-dist { font: 500 15px/1 var(--round); letter-spacing: 0; color: var(--violet); }
+
+/* ---------- idle / busy / messages ---------- */
+html[data-theme="m12"] .title {
+  font: 800 34px/1.1 var(--font); letter-spacing: -.02em; text-align: center; color: var(--ink);
+}
+html[data-theme="m12"] .title em { font-style: normal; color: var(--violet); }
+html[data-theme="m12"] .sub { font: 600 15px/1.4 var(--font); color: var(--slate); text-align: center; }
+html[data-theme="m12"] .fine { font: 600 11.5px/1.45 var(--font); color: var(--pale); text-align: center; }
+html[data-theme="m12"] .btn-primary,
+html[data-theme="m12"] .view-msg .btn-primary {
+  min-width: 190px; height: 50px; padding: 0 32px;
+  border: 0; border-radius: 999px;
+  background: var(--violet); color: #fff;
+  font: 800 16px var(--font); letter-spacing: 0;
+  box-shadow: 0 8px 24px rgba(110,84,168,.28);
+}
+html[data-theme="m12"] .btn-primary:active { box-shadow: 0 4px 12px rgba(110,84,168,.22); }
+html[data-theme="m12"] .busy-text { font: 700 15px var(--font); font-style: normal; color: var(--violet); }
+html[data-theme="m12"] .msg-emoji {
+  width: 60px; height: 60px; border-radius: 50%;
+  background: var(--mist); border: 0; box-shadow: none; font-size: 28px;
+}
+html[data-theme="m12"] body[data-state="error"] .msg-emoji { background: #F8EAF0; }
+html[data-theme="m12"] .msg-title { font: 800 21px/1.2 var(--font); color: var(--ink); }
+html[data-theme="m12"] body[data-state="error"] .msg-title { color: var(--danger); }
+html[data-theme="m12"] .msg-body { font: 600 14.5px/1.45 var(--font); color: var(--slate); }
+
+/* ---------- note + footer ---------- */
+html[data-theme="m12"] .note {
+  align-self: center;
+  padding: 6px 14px; border: 0; border-radius: 999px;
+  background: var(--mist);
+  font: 700 12px var(--font); font-style: normal; color: var(--violet);
+}
+html[data-theme="m12"] .note[data-action="compass"] {
+  padding: 8px 16px; min-height: 0;
+  border: 0; border-radius: 999px;
+  background: var(--mist); color: var(--violet);
+}
+html[data-theme="m12"] details.foot { text-align: center; color: var(--pale); font-family: var(--font); }
+html[data-theme="m12"] details.foot summary {
+  width: 28px; height: 28px;
+  border: 1px solid var(--haze); background: var(--white);
+  color: var(--violet); font: 800 13px/1 var(--font); font-style: normal;
+}
+html[data-theme="m12"] .foot-body { justify-content: center; font: 600 10.5px/1.5 var(--font); color: var(--pale); }
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-theme="m12"] .seg-btn:not([aria-checked="true"]):hover { color: var(--violet); background: none; }
+  html[data-theme="m12"] .alt:hover { background: rgba(243,238,251,.6); }
+  html[data-theme="m12"] .btn-dir:hover { background: #7a60b5; }
+}
+@media (max-height: 700px) {
+  html[data-theme="m12"] body[data-mode] { --dial: min(66vw, 29dvh, 360px); }
+  html[data-theme="m12"] .distance { font-size: 42px; }
+  html[data-theme="m12"] .btn-dir { height: 40px; margin-top: 8px; }
+}

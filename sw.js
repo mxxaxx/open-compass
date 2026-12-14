@@ -1,5 +1,5 @@
 /* Open Compass service worker */
-const VERSION = 'v9';
+const VERSION = 'v10';
 const CACHE = `open-compass-${VERSION}`;
 // The opening_hours bundle (~360 KB, ~73 KB gzipped; see scripts/build_vendor.mjs) lives in
 // its own cache that survives app-version bumps, so a new release doesn't re-download it.
@@ -25,6 +25,23 @@ const SHELL = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
+  './themes/registry.js',
+  './themes/picker.js',
+  // Looks (themes/registry.js): small CSS files, precached so switching works offline.
+  './themes/c04.css',
+  './themes/c05.css',
+  './themes/c06.css',
+  './themes/m02.css',
+  './themes/m04.css',
+  './themes/m05.css',
+  './themes/m06.css',
+  './themes/m07.css',
+  './themes/m08.css',
+  './themes/m09.css',
+  './themes/m11.css',
+  './themes/m12.css',
+  './themes/c01.css',
+  './themes/c07.css',
 ];
 
 const scopeUrl = (path) => new URL(path, self.registration.scope).href;

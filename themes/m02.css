@@ -1,0 +1,190 @@
+/* Open Compass look: m02 "Pure night" — true-black OLED screen, one thin white needle orbiting
+   a huge hairline distance number; everything else quiet grey underneath. Font: Jost.
+   Every rule is scoped to html[data-theme="m02"]. */
+@import url("https://fonts.googleapis.com/css2?family=Jost:wght@100;200;300;400;500&display=swap");
+
+html[data-theme="m02"] {
+  --bg: #000; --bg-2: #0d0d0e; --bg-3: #1c1c1e;
+  --line: #1c1c1e; --line-2: #2c2c2e;
+  --text: #e5e5ea; --text-2: #b4b4ba; --muted: #8e8e93; --low: #48484a;
+  --white: #fff;
+  --accent: #fff; --accent-rgb: 255, 255, 255; --accent-ink: #000; --accent-deep: #fff;
+  --north: #fff; --warn: #e5e5ea; --danger: #e5e5ea;
+  --font: "Jost", -apple-system, system-ui, sans-serif;
+  --serif: "Jost", -apple-system, system-ui, sans-serif;
+  color-scheme: dark;
+  background: #000;
+}
+html[data-theme="m02"] body[data-mode] { --accent: #fff; --accent-rgb: 255, 255, 255; --accent-ink: #000; --accent-deep: #fff; }
+html[data-theme="m02"] body { background: #000; font-family: var(--font); color: var(--text); }
+html[data-theme="m02"] body::before,
+html[data-theme="m02"] body::after { display: none; }
+html[data-theme="m02"] .app { padding-left: calc(var(--sal) + 28px); padding-right: calc(var(--sar) + 28px); }
+html[data-theme="m02"] :focus-visible { outline-color: #fff; }
+
+/* ---- header: centred spaced caps, a dot marks the active mode; spirits switch underneath ---- */
+html[data-theme="m02"] .top {
+  position: relative; flex-wrap: wrap; justify-content: center; align-items: center;
+  gap: 10px 0; padding: 14px 0 0; border: 0;
+}
+html[data-theme="m02"] .seg { flex: 0 0 100%; display: flex; justify-content: center; gap: 26px; }
+html[data-theme="m02"] .seg-btn {
+  height: 30px; font-family: var(--font); font-size: 13px; font-weight: 400; letter-spacing: .2em;
+  text-transform: uppercase; color: var(--low); box-shadow: none;
+}
+html[data-theme="m02"] .seg-btn[aria-checked="true"] { color: #fff; box-shadow: none; }
+html[data-theme="m02"] .seg-btn[aria-checked="true"]::before {
+  content: ""; width: 5px; height: 5px; margin-right: 3px; border-radius: 50%; background: #fff;
+}
+html[data-theme="m02"] #mode-select {
+  appearance: none; -webkit-appearance: none; border: 0; background: none; color: #fff; text-align: center; text-align-last: center;
+  font: 400 13px/30px var(--font); letter-spacing: .2em; text-transform: uppercase; padding: 0 4px;
+}
+html[data-theme="m02"] #mode-select option { background: #1c1c1e; color: #e5e5ea; }
+html[data-theme="m02"] .filters { margin: 0; flex: 0 0 auto; }
+html[data-theme="m02"] .chip-switch,
+html[data-theme="m02"] .chip-switch[aria-checked="true"] {
+  height: 26px; gap: 10px; font-family: var(--font); font-style: normal; font-size: 13px; font-weight: 400;
+  letter-spacing: .04em; color: var(--muted); background: none; border: 0; box-shadow: none;
+}
+html[data-theme="m02"] .chip-switch[aria-checked="true"] { color: #fff; }
+html[data-theme="m02"] .chip-switch .knob {
+  display: block; width: 30px; height: 16px; margin: 0; border-radius: 8px; background: none;
+  border: 1px solid var(--low); box-shadow: none;
+}
+html[data-theme="m02"] .chip-switch .knob::after {
+  top: 2px; left: 2px; width: 10px; height: 10px; background: var(--low); box-shadow: none;
+}
+html[data-theme="m02"] .chip-switch[aria-checked="true"] .knob { background: none; border-color: #fff; }
+html[data-theme="m02"] .chip-switch[aria-checked="true"] .knob::after { transform: translateX(14px); background: #fff; }
+html[data-theme="m02"] .icon-btn {
+  position: absolute; right: -10px; top: 12px; margin: 0; width: 34px; height: 34px;
+  color: var(--low); background: none; border: 0;
+}
+html[data-theme="m02"] .filter-hint { margin: 8px 0 0; text-align: center; font-family: var(--font); font-style: normal; font-size: 12px; color: var(--low); }
+
+/* ---- the "dial": no face at all, a hairline orbit and a single white needle ---- */
+html[data-theme="m02"] body[data-mode],
+html[data-theme="m02"] body[data-mode="alcohol"][data-spirits-hint] { --dial: min(80vw, 37dvh, 330px); }
+html[data-theme="m02"] .stage,
+html[data-theme="m02"] body[data-mode] .stage { position: relative; padding-top: 3dvh; }
+html[data-theme="m02"] .dial-wrap { background: none; box-shadow: none; margin-top: 10px; }
+html[data-theme="m02"] .dial { inset: 0; }
+html[data-theme="m02"] .dial-svg .face,
+html[data-theme="m02"] .dial-svg .ring-outer,
+html[data-theme="m02"] .dial-svg .ring-inner,
+html[data-theme="m02"] .dial-svg .rose,
+html[data-theme="m02"] .dial-svg .intercard,
+html[data-theme="m02"] .dial-svg .north-mark,
+html[data-theme="m02"] .dial-svg .cardinals,
+html[data-theme="m02"] #ticks { display: none; }
+html[data-theme="m02"] .dial-svg .ring-fine { stroke: #1c1c1e; stroke-width: 1; stroke-dasharray: none; opacity: 1; }
+html[data-theme="m02"] .glass,
+html[data-theme="m02"] .hub { display: none; }
+/* straight ahead: one grey tick */
+html[data-theme="m02"] .lubber {
+  top: -4px; width: 1.5px; height: 14px; border-radius: 1px; clip-path: none; filter: none; background: var(--low);
+}
+/* the needle: one white stroke from the orbit inwards, with a dot on the end */
+html[data-theme="m02"] .arrow { left: 0; top: 0; width: 100%; height: 100%; margin: 0; }
+html[data-theme="m02"] .arrow svg { display: none; }
+html[data-theme="m02"] .arrow::before {
+  content: ""; position: absolute; left: calc(50% - .9px); top: 3.5%; width: 1.8px; height: 15.5%;
+  border-radius: 2px; background: #fff;
+}
+html[data-theme="m02"] .arrow::after {
+  content: ""; position: absolute; left: calc(50% - 3.5px); top: calc(3.5% - 3.5px); width: 7px; height: 7px;
+  border-radius: 50%; background: #fff;
+}
+html[data-theme="m02"] .sweep {
+  background: conic-gradient(from 0deg, rgba(255,255,255,0) 0deg, rgba(255,255,255,.18) 40deg, transparent 41deg);
+  -webkit-mask: radial-gradient(closest-side, transparent 92%, #000 93%, #000 94%, transparent 95%);
+          mask: radial-gradient(closest-side, transparent 92%, #000 93%, #000 94%, transparent 95%);
+}
+
+/* ---- the huge number sits in the middle of the orbit ---- */
+html[data-theme="m02"] .panel { align-items: stretch; justify-content: flex-start; text-align: center; padding-top: 3dvh; }
+html[data-theme="m02"] .view-result,
+html[data-theme="m02"] .view-idle,
+html[data-theme="m02"] .view-msg { align-items: center; text-align: center; }
+html[data-theme="m02"] body[data-state="result"] .view-result { flex: 1 0 auto; animation-name: m02-fade; }
+@keyframes m02-fade { from { opacity: 0; } }
+html[data-theme="m02"] .distance {
+  position: absolute; left: 0; right: 0;
+  top: calc(3dvh + 10px + var(--dial) / 2); transform: translateY(-50%);
+  flex-direction: column; align-items: center; gap: 0; pointer-events: none;
+  font-family: var(--font); font-weight: 100; font-size: min(118px, calc(var(--dial) * .36));
+  line-height: .85; letter-spacing: -.02em; color: #fff;
+}
+html[data-theme="m02"] .distance .unit {
+  margin-top: 14px; padding-left: .32em; font-family: var(--font); font-style: normal; font-size: 13px; font-weight: 300;
+  letter-spacing: .32em; text-transform: uppercase; color: var(--muted);
+}
+html[data-theme="m02"] .place-name {
+  margin-top: 0; font-family: var(--font); font-size: 24px; font-weight: 300; letter-spacing: .005em; color: var(--text);
+}
+html[data-theme="m02"] .place-meta {
+  justify-content: center; margin-top: 6px; gap: 6px; font-size: 14px; font-weight: 300;
+  letter-spacing: .02em; text-transform: none; color: var(--muted);
+}
+html[data-theme="m02"] .place-meta .dot { opacity: 1; font-size: 0; }
+html[data-theme="m02"] .place-meta .dot::before { content: "·"; font-size: 14px; }
+html[data-theme="m02"] .open-pill,
+html[data-theme="m02"] .open-pill.soon,
+html[data-theme="m02"] .open-pill.unknown { padding: 0; background: none; box-shadow: none; font-size: 14px; font-weight: 300; color: var(--muted); }
+html[data-theme="m02"] .open-pill.soon { color: var(--text); font-weight: 400; }
+html[data-theme="m02"] .place-addr { margin-top: 3px; font-size: 13px; font-weight: 300; color: var(--low); }
+html[data-theme="m02"] .btn-dir {
+  align-self: stretch; justify-content: center; margin-top: 22px; height: 52px; padding: 0; gap: 10px;
+  border: 0; border-radius: 26px; background: #fff; color: #000;
+  font-family: var(--font); font-size: 16px; font-weight: 500; letter-spacing: .02em; text-transform: none;
+}
+html[data-theme="m02"] .btn-dir svg { width: 14px; height: 14px; }
+html[data-theme="m02"] .btn-dir:active { background: #d1d1d6; }
+html[data-theme="m02"] .alts { margin-top: auto; padding-top: 18px; gap: 0; }
+html[data-theme="m02"] .alt {
+  min-height: 46px; padding: 10px 2px; gap: 10px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none;
+}
+html[data-theme="m02"] .alts li:last-child .alt { border-bottom: 1px solid var(--line); }
+html[data-theme="m02"] .alt:active { background: #0d0d0e; }
+html[data-theme="m02"] .alt-arrow { width: 14px; height: 14px; padding: 0; background: none; color: var(--muted); }
+html[data-theme="m02"] .alt-name { display: block; font-family: var(--font); font-size: 15px; font-weight: 400; color: var(--text); }
+html[data-theme="m02"] .alt-name small {
+  display: inline; margin: 0 0 0 10px; font-family: var(--font); font-size: 13px; font-weight: 300; letter-spacing: 0; text-transform: none; color: var(--low);
+}
+html[data-theme="m02"] .alt-dist { font-family: var(--font); font-size: 15px; font-weight: 300; letter-spacing: 0; color: var(--muted); }
+
+/* ---- start / busy / message ---- */
+html[data-theme="m02"] .title { font-family: var(--font); font-size: 34px; font-weight: 200; letter-spacing: -.01em; line-height: 1.1; text-align: center; color: #fff; }
+html[data-theme="m02"] .title em { font-style: normal; font-weight: 400; color: #fff; }
+html[data-theme="m02"] .sub { margin: 10px 0 22px; font-size: 15px; font-weight: 300; color: var(--muted); text-align: center; }
+html[data-theme="m02"] .btn-primary {
+  align-self: stretch; height: 52px; border-radius: 26px; background: #fff; color: #000; box-shadow: none;
+  font-family: var(--font); font-size: 16px; font-weight: 500; letter-spacing: .02em;
+}
+html[data-theme="m02"] .btn-primary:active { background: #d1d1d6; }
+html[data-theme="m02"] .fine { text-align: center; font-size: 12px; font-weight: 300; color: #6e6e73; }
+html[data-theme="m02"] .busy-text { font-family: var(--font); font-style: normal; font-size: 13px; font-weight: 300; letter-spacing: .24em; text-transform: uppercase; color: var(--muted); }
+html[data-theme="m02"] .msg-emoji { filter: grayscale(1); opacity: .8; }
+html[data-theme="m02"] .msg-title { font-family: var(--font); font-weight: 300; font-size: 22px; color: var(--text); }
+html[data-theme="m02"] .msg-body { font-weight: 300; color: var(--muted); }
+html[data-theme="m02"] .msg-body b { color: var(--text); font-weight: 400; }
+html[data-theme="m02"] .view-msg .btn-primary { height: 48px; }
+html[data-theme="m02"] .note,
+html[data-theme="m02"] .note[data-action="compass"] {
+  align-self: center; padding: 0; border: 0; background: none; font-family: var(--font); font-style: normal;
+  font-size: 12px; font-weight: 300; letter-spacing: .04em; color: var(--low);
+}
+html[data-theme="m02"] .note[data-action="compass"] { color: #fff; font-weight: 400; border-bottom: 1px solid #fff; border-radius: 0; padding-bottom: 2px; }
+
+/* ---- (i) ---- */
+html[data-theme="m02"] details.foot summary { border-color: var(--line-2); color: var(--muted); font: 400 13px/1 var(--font); }
+html[data-theme="m02"] .foot-body { color: var(--low); font-weight: 300; }
+
+@media (max-height: 700px) {
+  html[data-theme="m02"] body[data-mode] { --dial: min(70vw, 34dvh, 300px); }
+  html[data-theme="m02"] .btn-dir { height: 44px; margin-top: 14px; }
+}
+
+/* long shop names must ellipsize, not widen the list */
+html[data-theme="m02"] .alts { grid-template-columns: minmax(0, 1fr); }
