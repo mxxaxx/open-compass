@@ -214,13 +214,30 @@ function coordsOf(el) {
   return null;
 }
 
+/**
+ * Whether a shop (alcohol mode) can be expected to sell spirits / hard liquor.
+ * NL: supermarkets and convenience stores may only sell drinks up to 15% ABV;
+ * spirits are sold at a slijterij (shop=alcohol) or a licensed wine/drinks shop.
+ * UK (and elsewhere): supermarkets, convenience stores and off-licences all do.
+ * An explicit `drink:spirits=no` always excludes.
+ */
+export function sellsSpirits(tags, country) {
+  const t = tags || {};
+  const ds = t['drink:spirits'] || '';
+  if (ds === 'no') return false;
+  if (country !== 'NL') return true;
+  if (t.shop === 'alcohol') return true;
+  if (t.shop === 'wine' || t.shop === 'beverages') return /^(yes|retail)$/.test(ds);
+  return /^(yes|retail|only)$/.test(ds);
+}
+
 function matchesMode(mode, t) {
   if (mode === 'alcohol') return ALCOHOL_SHOPS.includes(t.shop) && t.alcohol !== 'no';
   return t.shop === 'cannabis' || t.amenity === 'coffeeshop' || /^(yes|retail|only)$/.test(t.cannabis || '');
 }
 
 /** Turn raw Overpass elements into Place objects (unfiltered by open state). */
-export function toPlaces(elements, { lat, lon, mode, now = new Date() }) {
+export function toPlaces(elements, { lat, lon, mode, now = new Date(), spiritsOnly = false }) {
   const seen = new Set();
   const out = [];
   for (const el of elements || []) {
@@ -234,6 +251,7 @@ export function toPlaces(elements, { lat, lon, mode, now = new Date() }) {
       seen.add(id);
       const [plat, plon] = c;
       const country = countryOf(plat, plon);
+      if (spiritsOnly && mode === 'alcohol' && !sellsSpirits(t, country)) continue;
       const hours = evaluateHours(t.opening_hours, plat, plon, now);
       const kind = kindOf(t, country);
       out.push({
@@ -261,9 +279,14 @@ export function toPlaces(elements, { lat, lon, mode, now = new Date() }) {
 // ---------------------------------------------------------------- main API
 
 /**
+ * @param {boolean} [opts.spiritsOnly=false] alcohol mode only: keep only places that
+ *   sell spirits (see sellsSpirits). Same Overpass query/cache; filtered client-side,
+ *   and radius expansion continues until an open spirits seller is found.
  * @returns {Promise<{places: object[], radiusUsed: number, country: 'NL'|'UK'|null}>}
  */
-export async function findOpenPlaces({ lat, lon, mode, now = new Date(), signal, includeUnknown = false } = {}) {
+export async function findOpenPlaces({
+  lat, lon, mode, now = new Date(), signal, includeUnknown = false, spiritsOnly = false,
+} = {}) {
   if (!MODES[mode]) throw new Error(`Unknown mode: ${mode}`);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error('Your location is not available yet.');
   if (signal?.aborted) throw abortError();
@@ -277,7 +300,7 @@ export async function findOpenPlaces({ lat, lon, mode, now = new Date(), signal,
   let radiusUsed = RADII[RADII.length - 1];
   for (const radius of RADII) {
     const elements = await fetchElements(mode, lat, lon, radius, signal);
-    let places = toPlaces(elements, { lat, lon, mode, now }).filter(
+    let places = toPlaces(elements, { lat, lon, mode, now, spiritsOnly }).filter(
       (p) => p.distance <= radius * 1.05 && (p.open || (includeUnknown && !p.hoursKnown)),
     );
     if (mode === 'cannabis') places = places.filter((p) => p.country === 'NL');

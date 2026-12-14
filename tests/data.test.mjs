@@ -4,7 +4,7 @@ process.env.TZ = "Europe/Amsterdam";
 import assert from 'node:assert/strict';
 import { haversine, bearing, formatDistance } from '../geo.js';
 import {
-  MODES, countryOf, ukStateOf, buildQuery, evaluateHours, findOpenPlaces, clearCache, RADII,
+  MODES, countryOf, ukStateOf, buildQuery, evaluateHours, findOpenPlaces, clearCache, RADII, sellsSpirits,
 } from '../data.js';
 
 let passed = 0;
@@ -209,6 +209,84 @@ await test('abort signal respected', async () => {
   const ac = new AbortController(); ac.abort();
   await assert.rejects(findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20, signal: ac.signal }), (e) => e.name === 'AbortError');
   assert.equal(calls.length, 0);
+});
+
+// ---- spiritsOnly ------------------------------------------------------------
+const LDN = { lat: 51.5074, lon: -0.1278 };
+const offAt = (o, dLatM, dLonM) => ({ lat: o.lat + dLatM / 111320, lon: o.lon + dLonM / (111320 * Math.cos(o.lat * Math.PI / 180)) });
+
+await test('sellsSpirits rules', () => {
+  assert.equal(sellsSpirits({ shop: 'supermarket' }, 'NL'), false);
+  assert.equal(sellsSpirits({ shop: 'convenience' }, 'NL'), false);
+  assert.equal(sellsSpirits({ shop: 'supermarket', 'drink:spirits': 'yes' }, 'NL'), true);
+  assert.equal(sellsSpirits({ shop: 'alcohol' }, 'NL'), true);
+  assert.equal(sellsSpirits({ shop: 'wine' }, 'NL'), false);
+  assert.equal(sellsSpirits({ shop: 'wine', 'drink:spirits': 'retail' }, 'NL'), true);
+  assert.equal(sellsSpirits({ shop: 'beverages', 'drink:spirits': 'yes' }, 'NL'), true);
+  assert.equal(sellsSpirits({ shop: 'supermarket' }, 'UK'), true);
+  assert.equal(sellsSpirits({ shop: 'wine' }, 'UK'), true);
+  assert.equal(sellsSpirits({ shop: 'alcohol', 'drink:spirits': 'no' }, 'NL'), false);
+  assert.equal(sellsSpirits({ shop: 'convenience', 'drink:spirits': 'no' }, 'UK'), false);
+});
+
+await test('spiritsOnly NL: supermarkets/wine excluded, slijterij kept; cache shared', async () => {
+  clearCache(); calls = [];
+  const open = 'Mo-Su 08:00-24:00';
+  responder = () => [
+    { type: 'node', id: 101, ...off(100, 0), tags: { shop: 'supermarket', name: 'AH', opening_hours: open } },
+    { type: 'node', id: 102, ...off(200, 0), tags: { shop: 'convenience', name: 'Spar', opening_hours: open } },
+    { type: 'node', id: 103, ...off(300, 0), tags: { shop: 'alcohol', name: 'Gall & Gall', opening_hours: open } },
+    { type: 'node', id: 104, ...off(400, 0), tags: { shop: 'wine', name: 'Wijnhuis', opening_hours: open } },
+    { type: 'node', id: 105, ...off(500, 0), tags: { shop: 'beverages', 'drink:spirits': 'yes', name: 'Drankenhandel', opening_hours: open } },
+    { type: 'node', id: 106, ...off(600, 0), tags: { shop: 'alcohol', 'drink:spirits': 'no', name: 'Bierwinkel', opening_hours: open } },
+  ];
+  const all = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.equal(all.places.length, 6);
+  const sp = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20, spiritsOnly: true });
+  assert.deepEqual(sp.places.map((p) => p.name), ['Gall & Gall', 'Drankenhandel']);
+  assert.equal(sp.places[0].kind, 'Slijterij');
+  assert.equal(calls.length, 1); // cache reused between spiritsOnly false/true
+  const again = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.equal(again.places.length, 6);
+  assert.equal(calls.length, 1);
+});
+
+await test('spiritsOnly UK: supermarket/convenience/wine kept, drink:spirits=no excluded', async () => {
+  clearCache(); calls = [];
+  responder = () => [
+    { type: 'node', id: 201, ...offAt(LDN, 100, 0), tags: { shop: 'supermarket', name: 'Tesco', opening_hours: '24/7' } },
+    { type: 'node', id: 202, ...offAt(LDN, 200, 0), tags: { shop: 'convenience', name: 'Costcutter', opening_hours: '24/7' } },
+    { type: 'node', id: 203, ...offAt(LDN, 300, 0), tags: { shop: 'wine', name: 'Majestic', opening_hours: '24/7' } },
+    { type: 'node', id: 204, ...offAt(LDN, 400, 0), tags: { shop: 'convenience', 'drink:spirits': 'no', name: 'Beer only', opening_hours: '24/7' } },
+  ];
+  const res = await findOpenPlaces({ ...LDN, mode: 'alcohol', now: WED_20, spiritsOnly: true });
+  assert.equal(res.country, 'UK');
+  assert.deepEqual(res.places.map((p) => p.name), ['Tesco', 'Costcutter', 'Majestic']);
+});
+
+await test('spiritsOnly: radius expands past nearby NL supermarkets', async () => {
+  clearCache(); calls = [];
+  const fixture = [
+    { type: 'node', id: 301, ...off(200, 0), tags: { shop: 'supermarket', name: 'AH', opening_hours: '24/7' } },
+    { type: 'node', id: 302, ...off(800, 0), tags: { shop: 'convenience', name: 'Spar', opening_hours: '24/7' } },
+    { type: 'node', id: 303, ...off(0, 4000), tags: { shop: 'alcohol', name: 'Slijterij Oost', opening_hours: '24/7' } },
+  ];
+  responder = (q) => fixture.filter((e) => haversine(AMS.lat, AMS.lon, e.lat, e.lon) <= radiusOf(q));
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20, spiritsOnly: true });
+  assert.deepEqual(calls.map((c) => radiusOf(c.query)), [1500, 5000]);
+  assert.equal(res.radiusUsed, 5000);
+  assert.deepEqual(res.places.map((p) => p.name), ['Slijterij Oost']);
+  // Without the flag the 1500 m result (cached) is used.
+  const plain = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.equal(plain.radiusUsed, 1500);
+  assert.equal(calls.length, 2);
+});
+
+await test('spiritsOnly ignored in cannabis mode', async () => {
+  clearCache(); calls = [];
+  responder = () => overpassFixture();
+  const res = await findOpenPlaces({ ...AMS, mode: 'cannabis', now: WED_20, spiritsOnly: true });
+  assert.deepEqual(res.places.map((p) => p.name), ['The Bulldog', 'Coffeeshop Smokey']);
 });
 
 await test('MODES exported', () => {

@@ -115,6 +115,75 @@ body[data-mode="cannabis"] .seg-thumb { transform: translateX(100%); }
 .icon-btn:active { transform: scale(.94); }
 .icon-btn.spin svg { animation: spin .9s linear infinite; }
 
+/* ---------- hard-liquor filter ---------- */
+.filters {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  margin: 8px 0 4px;
+}
+/* the filter row only exists in alcohol mode; give the dial back the room it takes */
+body[data-mode="cannabis"] .filters { display: none; }
+body[data-mode="alcohol"] { --dial: min(80vw, 33dvh, 400px); }
+body[data-mode="alcohol"][data-spirits-hint] { --dial: min(80vw, 31dvh, 400px); }
+body[data-mode="alcohol"] .stage { padding-top: 1.2dvh; }
+.chip-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 5px 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  cursor: pointer;
+  transition: color .2s, border-color .2s, background .2s;
+  position: relative;
+}
+/* bigger hit area without extra visual height */
+.chip-switch::before { content: ""; position: absolute; inset: -6px -4px; }
+.chip-emoji { font-size: 15px; }
+.chip-switch .knob {
+  position: relative;
+  width: 34px; height: 22px;
+  margin-left: 3px;
+  border-radius: 999px;
+  background: #2b3039;
+  transition: background .2s;
+}
+.chip-switch .knob::after {
+  content: "";
+  position: absolute;
+  top: 3px; left: 3px;
+  width: 16px; height: 16px;
+  border-radius: 50%;
+  background: #c9cdd4;
+  box-shadow: 0 1px 3px rgba(0,0,0,.5);
+  transition: transform .25s cubic-bezier(.3, 1.4, .5, 1), background .2s;
+}
+.chip-switch[aria-checked="true"] {
+  color: var(--text);
+  border-color: rgba(var(--accent-rgb), .55);
+  background: rgba(var(--accent-rgb), .1);
+}
+.chip-switch[aria-checked="true"] .knob { background: var(--accent); }
+.chip-switch[aria-checked="true"] .knob::after { transform: translateX(12px); background: var(--accent-ink); }
+.chip-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chip-switch:active { transform: scale(.97); }
+.filter-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--muted);
+  text-align: center;
+}
+
 /* ---------- stage ---------- */
 .stage {
   flex: 1;
@@ -409,6 +478,15 @@ body[data-state="error"] .msg-title { color: var(--danger); }
   .place-addr { display: none; }
   .btn-dir { margin-top: 8px; height: 36px; }
   .note { margin-top: 4px; padding: 3px 10px; }
+  .filters { margin: 6px 0 6px; gap: 2px; }
+  .chip-switch { height: 28px; font-size: 12.5px; }
+  .chip-switch .knob { width: 30px; height: 18px; }
+  .chip-switch .knob::after { top: 2px; left: 2px; width: 14px; height: 14px; }
+  .chip-switch[aria-checked="true"] .knob::after { transform: translateX(12px); }
+  .filter-hint { font-size: 10.5px; }
+  body[data-mode="alcohol"] { --dial: min(72vw, 31dvh, 400px); }
+  body[data-mode="alcohol"][data-spirits-hint] { --dial: min(72vw, 29dvh, 400px); }
+  body[data-mode="alcohol"] .stage { padding-top: 4px; }
 }
 /* landscape / desktop wide but short */
 @media (orientation: landscape) and (max-height: 560px) {

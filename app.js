@@ -10,6 +10,7 @@ const REFETCH_MOVE_M = 100;
 const REFETCH_EVERY_MS = 3 * 60 * 1000;
 const COMPASS_GRACE_MS = 2500;
 const MODE_KEY = 'open-compass:mode';
+const SPIRITS_KEY = 'open-compass:spiritsOnly';
 
 const $ = (id) => document.getElementById(id);
 const body = document.body;
@@ -23,12 +24,14 @@ const els = {
   dir: $('directions'), alts: $('alts'),
   msgEmoji: $('msg-emoji'), msgTitle: $('msg-title'), msgBody: $('msg-body'),
   note: $('note'),
+  spirits: $('spirits'), spiritsHint: $('spirits-hint'), filters: $('filters'),
   segBtns: [...document.querySelectorAll('.seg-btn')],
 };
 
 // ---------------------------------------------------------------- state
 const S = {
   mode: loadMode(),
+  spiritsOnly: loadSpirits(),
   started: false,
   pos: null,               // { lat, lon, accuracy }
   lastFetchPos: null,
@@ -55,6 +58,36 @@ function loadMode() {
   return 'alcohol';
 }
 function saveMode(m) { try { localStorage.setItem(MODE_KEY, m); } catch { /* ignore */ } }
+function loadSpirits() {
+  try { return localStorage.getItem(SPIRITS_KEY) === '1'; } catch { return false; }
+}
+function saveSpirits(v) { try { localStorage.setItem(SPIRITS_KEY, v ? '1' : '0'); } catch { /* ignore */ } }
+
+// Hard-liquor filter only applies in alcohol mode.
+const spiritsActive = (mode = S.mode) => mode === 'alcohol' && S.spiritsOnly;
+
+function renderSpirits() {
+  const on = S.spiritsOnly;
+  const visible = S.mode === 'alcohol';
+  els.spirits.setAttribute('aria-checked', String(on));
+  els.filters.hidden = !visible;
+  const inNL = S.pos ? countryOf(S.pos.lat, S.pos.lon) === 'NL' : false;
+  const hint = visible && on && inNL;
+  els.spiritsHint.hidden = !hint;
+  body.toggleAttribute('data-spirits-hint', hint);
+  body.dataset.spirits = on ? 'on' : 'off';
+}
+
+function setSpirits(on) {
+  S.spiritsOnly = !!on;
+  saveSpirits(S.spiritsOnly);
+  renderSpirits();
+  if (S.mode !== 'alcohol' || !S.started) return;
+  S.places = [];
+  S.selectedId = null;
+  els.alts.dataset.key = '';
+  if (S.pos) refetchNow(); // aborts any in-flight request
+}
 
 // ---------------------------------------------------------------- dial ticks
 (function buildTicks() {
@@ -93,6 +126,7 @@ function setMode(mode, { refetch = true } = {}) {
   els.idleSub.textContent = mode === 'cannabis'
     ? 'Points you to the nearest coffeeshop that is open right now.'
     : 'Points you to the nearest open shop selling alcohol.';
+  renderSpirits();
   S.places = [];
   S.selectedId = null;
   if (refetch && S.started) {
@@ -212,6 +246,7 @@ async function refetchNow() {
   const seq = ++S.fetchSeq;
   const pos = { ...S.pos };
   const mode = S.mode;
+  const spiritsOnly = spiritsActive(mode);
   S.lastFetchPos = pos;
   S.lastFetchAt = Date.now();
 
@@ -230,12 +265,13 @@ async function refetchNow() {
   const silent = body.dataset.state === 'result' && S.places.length > 0;
   if (silent) els.refresh.classList.add('spin');
   else {
-    els.busyText.textContent = mode === 'cannabis' ? 'Looking for open coffeeshops…' : 'Looking for open shops…';
+    els.busyText.textContent = mode === 'cannabis' ? 'Looking for open coffeeshops…'
+      : spiritsOnly ? 'Looking for open liquor stores…' : 'Looking for open shops…';
     setState('loading');
   }
 
   try {
-    const res = await findOpenPlaces({ lat: pos.lat, lon: pos.lon, mode, now: new Date(), signal: ctl.signal });
+    const res = await findOpenPlaces({ lat: pos.lat, lon: pos.lon, mode, now: new Date(), signal: ctl.signal, spiritsOnly });
     if (seq !== S.fetchSeq) return;
     S.places = (res?.places || []).map((p) => ({ ...p }));
     recomputePlaces();
@@ -244,6 +280,15 @@ async function refetchNow() {
         showMessage('notnl', {
           emoji: '🇳🇱', title: 'Coffeeshops are only in the Netherlands',
           html: 'Switch to <b>🍺 Alcohol</b> to find an open shop near you.', retry: '',
+        });
+      } else if (spiritsOnly) {
+        const km = res?.radiusUsed ? Math.round(res.radiusUsed / 1000) : 40;
+        showMessage('none', {
+          emoji: '🥃',
+          title: 'No open liquor store nearby',
+          html: `Nothing selling hard liquor is open within ${km} km right now. `
+            + 'Turn off <b>🥃 Hard liquor only</b> to include supermarkets.',
+          retry: 'Search again',
         });
       } else {
         const km = res?.radiusUsed ? Math.round(res.radiusUsed / 1000) : 40;
@@ -274,7 +319,9 @@ async function refetchNow() {
 
 // ---------------------------------------------------------------- geolocation
 function onPosition(p) {
+  const hadPos = !!S.pos;
   S.pos = { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy };
+  if (!hadPos || needsRefetch()) renderSpirits(); // country may have changed
   if (needsRefetch()) { refetchNow(); return; }
   if (S.places.length) { recomputePlaces(); renderResult(); }
 }
@@ -446,6 +493,8 @@ els.retry.addEventListener('click', () => {
 els.refresh.addEventListener('click', () => {
   if (S.pos) refetchNow();
 });
+
+els.spirits.addEventListener('click', () => setSpirits(!S.spiritsOnly));
 
 for (const b of els.segBtns) {
   b.addEventListener('click', () => { if (b.dataset.mode !== S.mode) setMode(b.dataset.mode); });
