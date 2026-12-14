@@ -58,7 +58,7 @@ jobs:
           key: pbf-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: pbf-
 
-      - name: Update or download Geofabrik extracts
+      - name: Update or download OSM extracts
         id: download
         if: steps.install.outcome == 'success'
         continue-on-error: true
@@ -85,8 +85,16 @@ jobs:
               fi
             fi
             if [ ! -s "$f" ]; then
-              curl -fL --retry 3 --retry-delay 20 --speed-limit 200000 --speed-time 120 -sS -A "open-compass-tiles (GitHub Actions)" -o "$f.part" \
-                "https://download.geofabrik.de/europe/$r-latest.osm.pbf"
+              # Mirror first (Geofabrik refused connections from GitHub runners on 2026-12-14), Geofabrik as backup.
+              fr="${r//-/_}"
+              ok=false
+              for url in "https://download.openstreetmap.fr/extracts/europe/$fr-latest.osm.pbf" \
+                         "https://download.geofabrik.de/europe/$r-latest.osm.pbf"; do
+                if curl -fL --retry 2 --retry-delay 10 --connect-timeout 20 --speed-limit 200000 --speed-time 120 -sS \
+                     -A "open-compass-tiles (GitHub Actions)" -o "$f.part" "$url"; then ok=true; echo "Got $r from $url"; break; fi
+                echo "::warning::Download of $r from $url failed"; rm -f "$f.part"
+              done
+              $ok || exit 1
               mv "$f.part" "$f"
               changed=true
             fi

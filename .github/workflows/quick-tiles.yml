@@ -7,8 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       region:
-        description: Geofabrik path under /europe/ (without -latest.osm.pbf)
-        default: netherlands/zuid-holland
+        description: Extract path under /extracts/europe/ on download.openstreetmap.fr (without -latest.osm.pbf)
+        default: netherlands/zuid_holland
   push:
     branches: [main]
     paths: ['.github/workflows/quick-tiles.yml']
@@ -35,9 +35,13 @@ jobs:
           pip install -r scripts/requirements.txt
       - name: Download region
         run: |
-          region="${{ github.event.inputs.region || 'netherlands/zuid-holland' }}"
-          curl -fL --retry 3 --speed-limit 200000 --speed-time 120 -sS -A "open-compass-tiles (GitHub Actions)" \
-            -o region.osm.pbf "https://download.geofabrik.de/europe/${region}-latest.osm.pbf"
+          region="${{ github.event.inputs.region || 'netherlands/zuid_holland' }}"
+          for url in "https://download.openstreetmap.fr/extracts/europe/${region}-latest.osm.pbf" \
+                     "https://download.geofabrik.de/europe/${region//_/-}-latest.osm.pbf"; do
+            if curl -fL --retry 2 --connect-timeout 20 --speed-limit 200000 --speed-time 60 -sS \
+                 -A "open-compass-tiles (GitHub Actions)" -o region.osm.pbf "$url"; then echo "Got $url"; break; fi
+            echo "::warning::$url failed"; rm -f region.osm.pbf
+          done
           ls -la region.osm.pbf
       - name: Filter and build tiles
         run: |
