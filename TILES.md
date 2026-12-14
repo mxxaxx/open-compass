@@ -14,7 +14,8 @@ GitHub Pages. The app reads tiles first; Overpass is only a fallback.
   fail the tile step only and keep last successful tiles? Keep it simple: tile failure → deploy without tiles.
 - Sources: https://download.geofabrik.de/europe/netherlands-latest.osm.pbf,
   https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf (Great Britain + Northern Ireland).
-  Cache the PBFs with actions/cache keyed by date to be polite.
+  PBFs persist in actions/cache across days and are updated with Geofabrik daily diffs via `pyosmium-up-to-date`
+  (~10-30 MB/day); a full download happens only when nothing is cached or the update fails.
 
 ## Tile layout (under the site root, relative paths)
 - `tiles/meta.json`:

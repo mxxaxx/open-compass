@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {
   norm, angleDelta, unwrapToward, headingFromOrientation, createAngleFilter, shouldWrite, meanAngle, screenAngle,
+  createCompass, isSettled, IDLE_FRAMES,
 } from '../compass.js';
 
 let passed = 0;
@@ -137,6 +138,38 @@ test('screen-angle correction', () => {
   assert.equal(screenAngle({ screen: { orientation: { angle: 90 } } }), 90);
   assert.equal(screenAngle({ screen: {}, orientation: -90 }), 270);
   assert.equal(screenAngle({}), 0);
+});
+
+test('render loop goes idle when settled and wakes on kick()', () => {
+  // Manual rAF clock (node has no DOM): each step runs the queued frame 16.7 ms later.
+  let queued = null, now = 0, nextId = 1;
+  globalThis.requestAnimationFrame = (cb) => { queued = cb; return nextId++; };
+  globalThis.cancelAnimationFrame = () => { queued = null; };
+  const step = (n = 1) => { for (let i = 0; i < n && queued; i++) { const cb = queued; queued = null; now += 16.7; cb(now); } };
+  try {
+    assert.equal(isSettled(0.01), true);
+    assert.equal(isSettled(1), false);
+    const arrow = { style: {} };
+    let bearing = 90;
+    const c = createCompass({ arrow, getBearing: () => bearing });
+    assert.equal(c.running, true);
+    step(IDLE_FRAMES + 5);
+    assert.equal(c.running, false, 'stops once the arrow is drawn and nothing moves');
+    assert.match(arrow.style.transform, /rotate\(90\.00deg\)/);
+    bearing = 180;
+    c.kick();
+    assert.equal(c.running, true);
+    step(5);
+    const mid = parseFloat(/rotate\(([-\d.]+)deg/.exec(arrow.style.transform)[1]);
+    assert.ok(mid > 90 && mid < 180, `glides, not jumps (${mid})`); // first frame after waking uses a normal dt
+    step(400);
+    assert.equal(c.running, false);
+    near(parseFloat(/rotate\(([-\d.]+)deg/.exec(arrow.style.transform)[1]), 180, 0.1);
+    c.stop();
+  } finally {
+    delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
+  }
 });
 
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

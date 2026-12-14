@@ -123,6 +123,11 @@ export function shouldWrite(renderDelta, pendingError = 0, band = 0.3) {
   return pendingError > 1 && d > 0.01;
 }
 
+/** Remaining filter error (deg) below which the dial/arrow count as settled (no visible motion). */
+export const SETTLED_DEG = 0.05;
+export const IDLE_FRAMES = 20;
+export const isSettled = (errorDeg) => !(errorDeg > SETTLED_DEG);
+
 /** Mean direction of a set of angle samples (vector average; null if they cancel out). */
 export function meanAngle(sumCos, sumSin) {
   if (Math.hypot(sumCos, sumSin) < 1e-9) return null;
@@ -171,7 +176,7 @@ export function createCompass({ dial, arrow, getBearing = () => null, onChange =
   let sumC = 0, sumS = 0, target = null;
   let seen = false, listening = false, graceTimer = null, demoTimer = null;
   let rendered = 0, renderedBearing = 0, bearingShown = false;
-  let raf = 0, lastT = 0;
+  let raf = 0, lastT = 0, idleFrames = 0;
 
   const emit = () => onChange(state);
   const set = (k, v) => { if (state[k] !== v) { state[k] = v; emit(); } };
@@ -179,6 +184,7 @@ export function createCompass({ dial, arrow, getBearing = () => null, onChange =
   function push(h) {
     if (h == null || !Number.isFinite(h)) return;
     sumC += Math.cos(h * D2R); sumS += Math.sin(h * D2R);
+    schedule(); // wakes the render loop if it went idle
     if (!seen) {
       seen = true;
       target = norm(h);
@@ -226,10 +232,12 @@ export function createCompass({ dial, arrow, getBearing = () => null, onChange =
       if (m != null) target = m;
       sumC = 0; sumS = 0;
     }
+    let moving = false;
 
     // Heading -> dial (one write per element per frame, dead-banded)
     if (target != null) {
       const h = headingF.update(target, dt);
+      moving = !isSettled(headingF.error(target));
       state.heading = h;
       const next = unwrapToward(rendered, -h);
       if (shouldWrite(next - rendered, headingF.error(target))) {
@@ -244,14 +252,22 @@ export function createCompass({ dial, arrow, getBearing = () => null, onChange =
     if (b != null && Number.isFinite(b)) {
       if (!bearingF.ready) bearingF.reset(b);
       const v = bearingF.update(b, dt);
+      if (!bearingShown || !isSettled(bearingF.error(b))) moving = true;
       const next = bearingShown ? unwrapToward(renderedBearing, v) : v;
       if (!bearingShown || shouldWrite(next - renderedBearing, bearingF.error(b))) {
         renderedBearing = next; bearingShown = true;
         if (arrow) arrow.style.transform = `rotate(${renderedBearing.toFixed(2)}deg)`;
       }
     }
-    schedule();
+    // Idle: once everything has settled and no samples arrive, stop the loop (saves battery
+    // when the phone lies still or has no compass). push()/kick() restart it.
+    idleFrames = moving ? 0 : idleFrames + 1;
+    if (idleFrames < IDLE_FRAMES) schedule();
+    else lastT = 0; // next frame after waking starts with a normal dt, not a stale jump
   }
+
+  /** Wake the render loop (e.g. the target bearing changed). */
+  function kick() { idleFrames = 0; schedule(); }
 
   function schedule() {
     if (raf || typeof requestAnimationFrame !== 'function') return;
@@ -320,6 +336,7 @@ export function createCompass({ dial, arrow, getBearing = () => null, onChange =
   return {
     state,
     get needsPermission() { return IOS_PERM; },
-    requestPermission, start, stop, startDemo,
+    get running() { return raf !== 0; },
+    requestPermission, start, stop, startDemo, kick,
   };
 }

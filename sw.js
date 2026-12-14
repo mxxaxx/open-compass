@@ -1,6 +1,14 @@
 /* Open Compass service worker */
-const VERSION = 'v5';
+const VERSION = 'v6';
 const CACHE = `open-compass-${VERSION}`;
+// The 740 KB opening_hours bundle lives in its own cache that survives app-version bumps,
+// so a new release doesn't re-download it. Bump this only when vendor/ changes.
+const VENDOR_CACHE = 'open-compass-vendor-1';
+const VENDOR = ['./vendor/opening_hours.mjs'];
+// Repeat launches on a slow/flaky network: serve the cached copy if the network hasn't
+// answered within this time (the network response still refreshes the cache).
+const SHELL_TIMEOUT_MS = 2500;
+const TILE_TIMEOUT_MS = 4000;
 
 const SHELL = [
   './',
@@ -10,7 +18,6 @@ const SHELL = [
   './geo.js',
   './compass.js',
   './data.js',
-  './vendor/opening_hours.mjs',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-180.png',
@@ -23,13 +30,15 @@ const scopeUrl = (path) => new URL(path, self.registration.scope).href;
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
-    const cache = await caches.open(CACHE);
+    const [cache, vendor] = await Promise.all([caches.open(CACHE), caches.open(VENDOR_CACHE)]);
     // Add individually so one missing file doesn't fail the whole install.
-    await Promise.all(SHELL.map((p) =>
-      cache.add(new Request(scopeUrl(p), { cache: 'reload' })).catch((err) => {
-        console.warn('[sw] precache failed for', p, err);
-      })
-    ));
+    const add = (c, p) => c.add(new Request(scopeUrl(p), { cache: 'reload' })).catch((err) => {
+      console.warn('[sw] precache failed for', p, err);
+    });
+    await Promise.all([
+      ...SHELL.map((p) => add(cache, p)),
+      ...VENDOR.map(async (p) => { if (!(await vendor.match(scopeUrl(p)))) await add(vendor, p); }),
+    ]);
     await self.skipWaiting();
   })());
 });
@@ -38,13 +47,13 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
     await Promise.all(keys
-      .filter((k) => k.startsWith('open-compass-') && k !== CACHE)
+      .filter((k) => k.startsWith('open-compass-') && k !== CACHE && k !== VENDOR_CACHE)
       .map((k) => caches.delete(k)));
     await self.clients.claim();
   })());
 });
 
-const CACHE_FIRST = new Set([scopeUrl('./vendor/opening_hours.mjs')]);
+const CACHE_FIRST = new Set(VENDOR.map(scopeUrl));
 // Daily data tiles (tiles/meta.json, tiles/<key>.json): never precached; always
 // network-first so a new day's data shows up, with the cached copy as offline fallback.
 const TILES_PREFIX = new URL(scopeUrl('./tiles/')).pathname;
@@ -56,12 +65,10 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // never touch Overpass etc.
 
-  if (isTile(url)) {
-    event.respondWith(networkFirst(req));
-  } else if (req.mode !== 'navigate' && CACHE_FIRST.has(url.origin + url.pathname)) {
+  if (req.mode !== 'navigate' && CACHE_FIRST.has(url.origin + url.pathname)) {
     event.respondWith(cacheFirst(req));
   } else {
-    event.respondWith(networkFirst(req));
+    networkFirst(event, isTile(url) ? TILE_TIMEOUT_MS : SHELL_TIMEOUT_MS);
   }
 });
 
@@ -69,33 +76,45 @@ function cacheable(res) {
   return res && res.ok && res.type === 'basic';
 }
 
-// Network-first: always try fresh (revalidating HTTP cache), fall back to cache offline.
-async function networkFirst(req) {
-  const cache = await caches.open(CACHE);
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Network-first: always try fresh (revalidating HTTP cache); fall back to the cache when
+// offline or when the network is slower than `timeoutMs` and a cached copy exists.
+function networkFirst(event, timeoutMs) {
+  const req = event.request;
   const isNav = req.mode === 'navigate';
-  try {
+  const key = isNav ? scopeUrl('./index.html') : req;
+  const net = (async () => {
     // Navigation requests can't be re-created with a different cache mode, so fetch by URL.
     const res = await fetch(isNav ? req.url : req, { cache: 'no-cache' });
     if (cacheable(res)) {
-      const key = isNav ? scopeUrl('./index.html') : req;
-      cache.put(key, res.clone()).catch(() => {});
+      const cache = await caches.open(CACHE);
+      await cache.put(key, res.clone()).catch(() => {});
     }
     return res;
-  } catch (err) {
-    const cached = isNav
-      ? (await cache.match(req)) ||
-        (await cache.match(scopeUrl('./index.html'))) ||
-        (await cache.match(scopeUrl('./')))
-      : await cache.match(req);
-    if (cached) return cached;
-    throw err;
-  }
+  })();
+  event.waitUntil(net.catch(() => {})); // let the cache update finish after we've responded
+  const fromCache = async () => {
+    const cache = await caches.open(CACHE);
+    return isNav
+      ? (await cache.match(req)) || (await cache.match(key)) || (await cache.match(scopeUrl('./')))
+      : cache.match(req);
+  };
+  event.respondWith((async () => {
+    try {
+      return await Promise.race([net, delay(timeoutMs).then(async () => (await fromCache()) || net)]);
+    } catch (err) {
+      const cached = await fromCache();
+      if (cached) return cached;
+      throw err;
+    }
+  })());
 }
 
 // Cache-first for large, rarely-changing vendor files.
 async function cacheFirst(req) {
-  const cache = await caches.open(CACHE);
-  const cached = await cache.match(req);
+  const cache = await caches.open(VENDOR_CACHE);
+  const cached = await cache.match(req, { ignoreSearch: true });
   if (cached) return cached;
   const res = await fetch(req);
   if (cacheable(res)) cache.put(req, res.clone()).catch(() => {});

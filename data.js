@@ -1,7 +1,6 @@
 // Data layer: reads OpenStreetMap data from static daily tiles (see TILES.md),
 // falling back to Overpass; evaluates opening hours, returns open places sorted by distance.
 
-import opening_hours from './vendor/opening_hours.mjs';
 import { haversine, bearing, pointInPolygon } from './geo.js';
 
 export const OVERPASS_ENDPOINTS = [
@@ -400,6 +399,19 @@ async function tileElements(meta, mode, variant, lat, lon, radius, signal) {
   return out;
 }
 
+/**
+ * Warm caches for a likely search position (e.g. the last known one) while geolocation is
+ * still running: loads meta.json and the tiles of the first search radius, and the
+ * opening-hours library. Never throws; findOpenPlaces reuses the in-flight promises.
+ */
+export function prefetch(lat, lon) {
+  loadHoursLib().catch(() => {});
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+  loadMeta().then((meta) => {
+    for (const k of tileKeysFor(lat, lon, RADII[0], meta.tileSize, meta.tiles)) loadTile(meta, k).catch(() => {});
+  }, () => {});
+}
+
 // ---------------------------------------------------------------- opening hours
 
 function nominatimFor(lat, lon, country) {
@@ -414,26 +426,93 @@ function nominatimFor(lat, lon, country) {
   return nom;
 }
 
+// The opening_hours library is ~740 KB: load it lazily (in parallel with location/tiles)
+// instead of blocking the first render.
+let ohLib = null;
+let ohLibPromise = null;
+export const OPENING_HOURS_URL = new URL('./vendor/opening_hours.mjs', import.meta.url).href;
+
+/** Load (once) the opening_hours library. Resolves when evaluateHours() is usable. */
+export function loadHoursLib() {
+  if (!ohLibPromise) {
+    ohLibPromise = import(OPENING_HOURS_URL).then((m) => { ohLib = m.default; return ohLib; });
+    ohLibPromise.catch(() => { ohLibPromise = null; }); // allow a retry (e.g. offline first launch)
+  }
+  return ohLibPromise;
+}
+export const hoursLibReady = () => !!ohLib;
+
+// Many shops share the same opening_hours string, so parsed objects are memoised per
+// (value, holiday region[, rounded position for sun-based times]). Results are memoised
+// per (object, evaluation time), so radius expansion doesn't re-evaluate inner places.
+const SUN_RE = /sun|dawn|dusk/i;
+const OH_MEMO_MAX = 4000;
+const ohMemo = new Map();   // key -> opening_hours object | null (unparseable)
+let evalMemo = { t: NaN, map: new Map() };
+
+/** Memo key for an opening_hours value at a place (exported for tests). */
+export function hoursKey(value, lat, lon, country = countryOf(lat, lon)) {
+  const nom = nominatimFor(lat, lon, country);
+  let key = `${nom.address.country_code}|${nom.address.state}|${value}`;
+  // Sunrise/sunset depend on position: 0.05° (~5 km) changes them by well under a minute.
+  if (SUN_RE.test(value)) key += `|${(Math.round(lat * 20) / 20).toFixed(2)},${(Math.round(lon * 20) / 20).toFixed(2)}`;
+  return key;
+}
+
+function parsedHours(value, lat, lon) {
+  const country = countryOf(lat, lon);
+  const key = hoursKey(value, lat, lon, country);
+  if (ohMemo.has(key)) return { key, oh: ohMemo.get(key) };
+  let oh = null;
+  try {
+    const sun = SUN_RE.test(value);
+    const la = sun ? Math.round(lat * 20) / 20 : lat;
+    const lo = sun ? Math.round(lon * 20) / 20 : lon;
+    oh = new ohLib(value, nominatimFor(la, lo, country), { mode: 0 });
+  } catch {
+    oh = null;
+  }
+  if (ohMemo.size >= OH_MEMO_MAX) ohMemo.clear();
+  ohMemo.set(key, oh);
+  return { key, oh };
+}
+
+/** Clear the opening-hours memo (tests). */
+export function clearHoursMemo() {
+  ohMemo.clear();
+  evalMemo = { t: NaN, map: new Map() };
+}
+
 /**
- * Evaluate an opening_hours value.
+ * Evaluate an opening_hours value. Needs loadHoursLib() to have resolved (findOpenPlaces
+ * awaits it); before that every value is reported as unknown.
  * @returns {{known: boolean, open: boolean, closesAt: Date|null}}
  */
 export function evaluateHours(value, lat, lon, now = new Date()) {
   const unknown = { known: false, open: false, closesAt: null };
-  if (typeof value !== 'string' || !value.trim()) return unknown;
+  if (typeof value !== 'string' || !value.trim() || !ohLib) return unknown;
+  const { key, oh } = parsedHours(value.trim(), lat, lon);
+  if (!oh) return unknown;
+  const t = now.getTime();
+  if (evalMemo.t !== t) evalMemo = { t, map: new Map() };
+  const hit = evalMemo.map.get(key);
+  if (hit) return { ...hit };
+  let r = unknown;
   try {
-    const oh = new opening_hours(value.trim(), nominatimFor(lat, lon, countryOf(lat, lon)), { mode: 0 });
-    if (oh.getUnknown(now)) return unknown;
-    const open = !!oh.getState(now);
-    let closesAt = null;
-    if (open) {
-      const next = oh.getNextChange(now);
-      if (next instanceof Date && !isNaN(next)) closesAt = next;
+    if (!oh.getUnknown(now)) {
+      const open = !!oh.getState(now);
+      let closesAt = null;
+      if (open) {
+        const next = oh.getNextChange(now);
+        if (next instanceof Date && !isNaN(next)) closesAt = next;
+      }
+      r = { known: true, open, closesAt };
     }
-    return { known: true, open, closesAt };
   } catch {
-    return unknown;
+    r = unknown;
   }
+  evalMemo.map.set(key, r);
+  return { ...r };
 }
 
 // ---------------------------------------------------------------- place shaping
@@ -508,7 +587,7 @@ function matchesMode(mode, t) {
 }
 
 /** Turn raw Overpass elements into Place objects (unfiltered by open state). */
-export function toPlaces(elements, { lat, lon, mode, now = new Date(), spiritsOnly = false }) {
+export function toPlaces(elements, { lat, lon, mode, now = new Date(), spiritsOnly = false, maxDistance = Infinity }) {
   const seen = new Set();
   const out = [];
   for (const el of elements || []) {
@@ -521,6 +600,8 @@ export function toPlaces(elements, { lat, lon, mode, now = new Date(), spiritsOn
       if (seen.has(id)) continue;
       seen.add(id);
       const [plat, plon] = c;
+      const distance = haversine(lat, lon, plat, plon);
+      if (distance > maxDistance) continue; // don't pay for opening-hours evaluation out of range
       const country = countryOf(plat, plon);
       // NL Alcoholwet: no alcohol sales at petrol stations.
       if (mode === 'alcohol' && country === 'NL' && t.amenity === 'fuel') continue;
@@ -532,7 +613,7 @@ export function toPlaces(elements, { lat, lon, mode, now = new Date(), spiritsOn
         name: t.name || t.brand || kind,
         lat: plat,
         lon: plon,
-        distance: haversine(lat, lon, plat, plon),
+        distance,
         bearing: bearing(lat, lon, plat, plon),
         kind,
         closesAt: hours.closesAt,
@@ -587,6 +668,9 @@ export async function findOpenPlaces({
   const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, deadlineMs);
 
   try {
+    // Opening-hours library and tile index load in parallel.
+    const libP = loadHoursLib();
+    libP.catch(() => {});
     // Static tiles first; Overpass only if meta.json or a needed tile can't be loaded.
     let meta = null;
     try {
@@ -610,8 +694,9 @@ export async function findOpenPlaces({
         }
       }
       if (!elements) elements = await fetchElements(mode, variant, lat, lon, radius, ctrl.signal);
-      let places = toPlaces(elements, { lat, lon, mode, now, spiritsOnly }).filter(
-        (p) => p.distance <= radius * 1.05 && (p.open || (includeUnknown && !p.hoursKnown)),
+      if (!ohLib) await withSignal(libP, ctrl.signal);
+      let places = toPlaces(elements, { lat, lon, mode, now, spiritsOnly, maxDistance: radius * 1.05 }).filter(
+        (p) => p.open || (includeUnknown && !p.hoursKnown),
       );
       if (mode === 'cannabis') places = places.filter((p) => p.country === 'NL');
       if (places.length) {

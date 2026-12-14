@@ -1,5 +1,5 @@
 // Open Compass — UI controller.
-import { findOpenPlaces, countryOf, nearNL } from './data.js';
+import { findOpenPlaces, countryOf, nearNL, prefetch } from './data.js';
 import { haversine, bearing, formatDistance } from './geo.js';
 import { createCompass, norm } from './compass.js';
 
@@ -12,6 +12,9 @@ const REFETCH_EVERY_MS = 3 * 60 * 1000;
 const MODE_KEY = 'open-compass:mode';
 const SPIRITS_KEY = 'open-compass:spiritsOnly';
 const STARTED_KEY = 'open-compass:started';
+const LAST_POS_KEY = 'open-compass:lastPos';    // last fix, to prefetch tiles on launch
+const LAST_RESULT_KEY = 'open-compass:lastResult'; // last result, shown (stale) on relaunch
+const LAST_RESULT_MAX_AGE_MS = 20 * 60 * 1000;
 const BACKOFF_MS = [15_000, 30_000, 60_000, 120_000];
 const COARSE_ACCURACY_M = 1000;
 const IMPROVE_WAIT_MS = 8000;
@@ -61,6 +64,7 @@ const S = {
   compassInaccurate: false,
   holdFlat: false,
   announced: { id: null, dist: 0, at: 0 },
+  stale: false,            // showing the saved result from the previous launch
 };
 
 function loadMode() {
@@ -98,8 +102,45 @@ function setSpirits(on) {
   if (S.mode !== 'alcohol' || !S.started) return;
   S.places = [];
   S.selectedId = null;
-  els.alts.dataset.key = '';
+  setStale(false);
+  altsKey = '';
   if (S.pos) refetchNow(); // aborts any in-flight request
+}
+
+// ---------------------------------------------------------------- last position / result
+function readJson(key) {
+  try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
+}
+function writeJson(key, v) {
+  try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* private mode / quota */ }
+}
+function saveLastPos(pos) {
+  if (!DEMO && pos) writeJson(LAST_POS_KEY, { lat: +pos.lat.toFixed(5), lon: +pos.lon.toFixed(5), at: Date.now() });
+}
+function saveLastResult() {
+  if (DEMO || !S.pos || !S.places.length) return;
+  writeJson(LAST_RESULT_KEY, {
+    at: Date.now(), mode: S.mode, spirits: spiritsActive(), pos: { lat: S.pos.lat, lon: S.pos.lon },
+    places: S.places.slice(0, 3).map((p) => ({
+      id: p.id, name: p.name, lat: p.lat, lon: p.lon, kind: p.kind, address: p.address,
+      hoursKnown: p.hoursKnown, closesAt: p.closesAt ? new Date(p.closesAt).getTime() : null,
+      distance: p.distance, bearing: p.bearing,
+    })),
+  });
+}
+/** Previous launch's result, if recent, same filters, and its places are still open. */
+function loadLastResult(now = Date.now()) {
+  const r = readJson(LAST_RESULT_KEY);
+  if (!r || !Array.isArray(r.places) || now - r.at > LAST_RESULT_MAX_AGE_MS || now < r.at) return null;
+  if (r.mode !== S.mode || r.spirits !== spiritsActive()) return null;
+  const places = r.places.filter((p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lon)
+    && (!p.closesAt || p.closesAt - now > 5 * 60e3))
+    .map((p) => ({ ...p, closesAt: p.closesAt ? new Date(p.closesAt) : null }));
+  return places.length ? places : null;
+}
+function setStale(v) {
+  S.stale = v;
+  body.toggleAttribute('data-stale', v);
 }
 
 // ---------------------------------------------------------------- dial ticks
@@ -142,6 +183,7 @@ function setMode(mode, { refetch = true } = {}) {
   renderSpirits();
   S.places = [];
   S.selectedId = null;
+  setStale(false);
   if (refetch && S.started) {
     if (S.pos) refetchNow(); else setState('locating');
   }
@@ -240,38 +282,58 @@ function target() {
   return S.places.find((p) => p.id === S.selectedId) || S.places[0] || null;
 }
 
+// DOM writes only when the value changed: GPS ticks re-render often, and identical writes
+// still dirty layout/style.
+function setText(el, v) { if (el.textContent !== v) el.textContent = v; }
+function setAttr(el, k, v) { if (el.getAttribute(k) !== v) el.setAttribute(k, v); }
+
+let altsKey = '';      // ids of the rendered alternatives: rebuild the list only when they change
+let altRows = [];      // [{ sub, dist }] elements updated in place, parallel to altArrows
+
+function renderAlts(alts) {
+  const key = alts.map((p) => p.id).join('|');
+  if (altsKey !== key) {
+    altsKey = key;
+    els.alts.innerHTML = alts.map((p) => `
+      <li><button class="alt" type="button" data-id="${esc(p.id)}">
+        <svg class="alt-arrow" viewBox="-12 -12 24 24" aria-hidden="true"><path d="M0 -10 L7 8 L0 4 L-7 8Z" fill="currentColor"/></svg>
+        <span class="alt-name">${esc(p.name || p.kind)}<small></small></span>
+        <span class="alt-dist"></span>
+      </button></li>`).join('');
+    const btns = [...els.alts.querySelectorAll('.alt')];
+    altRows = btns.map((btn) => ({ sub: btn.querySelector('small'), dist: btn.querySelector('.alt-dist') }));
+    altArrows = btns.map((btn) => ({ el: btn.firstElementChild, place: null, last: null }));
+  }
+  // Same ids, but the place objects may be new (refetch) or moved (GPS): refresh in place.
+  alts.forEach((p, i) => {
+    altArrows[i].place = p;
+    setText(altRows[i].sub, `${p.kind || ''} · ${openLabel(p).text}`);
+    setText(altRows[i].dist, formatDistance(p.distance));
+  });
+}
+
 function renderResult() {
   const t = target();
   if (!t) return;
   S.selectedId = t.id;
   const [num, unit] = splitDistance(t.distance);
-  els.distNum.textContent = num;
-  els.distUnit.textContent = unit;
-  els.name.textContent = t.name || t.kind || 'Unnamed place';
-  els.kind.textContent = t.kind || (S.mode === 'cannabis' ? 'Coffeeshop' : 'Shop');
+  setText(els.distNum, num);
+  setText(els.distUnit, unit);
+  const name = t.name || t.kind || 'Unnamed place';
+  setText(els.name, name);
+  setText(els.kind, t.kind || (S.mode === 'cannabis' ? 'Coffeeshop' : 'Shop'));
   const ol = openLabel(t);
-  els.open.textContent = ol.text;
-  els.open.className = 'open-pill' + (ol.cls ? ' ' + ol.cls : '');
-  els.addr.textContent = t.address || '';
-  els.dir.href = `https://maps.apple.com/?daddr=${t.lat.toFixed(6)},${t.lon.toFixed(6)}&dirflg=w`;
-  els.dir.setAttribute('aria-label', `Walking directions to ${els.name.textContent}`);
+  setText(els.open, ol.text);
+  const cls = 'open-pill' + (ol.cls ? ' ' + ol.cls : '');
+  if (els.open.className !== cls) els.open.className = cls;
+  setText(els.addr, t.address || '');
+  setAttr(els.dir, 'href', `https://maps.apple.com/?daddr=${t.lat.toFixed(6)},${t.lon.toFixed(6)}&dirflg=w`);
+  setAttr(els.dir, 'aria-label', `Walking directions to ${name}`);
 
-  const alts = S.places.filter((p) => p !== t).slice(0, 2);
-  const key = alts.map((p) => p.id + ':' + Math.round(p.distance / 10)).join('|');
-  if (els.alts.dataset.key !== key) {
-    els.alts.dataset.key = key;
-    els.alts.innerHTML = alts.map((p) => `
-      <li><button class="alt" type="button" data-id="${esc(p.id)}">
-        <svg class="alt-arrow" viewBox="-12 -12 24 24" aria-hidden="true"><path d="M0 -10 L7 8 L0 4 L-7 8Z" fill="currentColor"/></svg>
-        <span class="alt-name">${esc(p.name || p.kind)}<small>${esc(p.kind || '')} · ${esc(openLabel(p).text)}</small></span>
-        <span class="alt-dist">${esc(formatDistance(p.distance))}</span>
-      </button></li>`).join('');
-    altArrows = [...els.alts.querySelectorAll('.alt')].map((btn) => ({
-      el: btn.firstElementChild, place: alts.find((p) => String(p.id) === btn.dataset.id), last: null,
-    })).filter((a) => a.el && a.place);
-  }
+  renderAlts(S.places.filter((p) => p !== t).slice(0, 2));
   updateAltArrows(compassHeadingShown);
   if (body.dataset.state !== 'result') setState('result');
+  compass.kick(); // the target bearing may have changed: wake the render loop
   announce(t);
 }
 
@@ -279,7 +341,6 @@ els.alts.addEventListener('click', (e) => {
   const btn = e.target.closest('.alt');
   if (!btn) return;
   S.selectedId = btn.dataset.id;
-  els.alts.dataset.key = '';
   renderResult();
 });
 
@@ -306,9 +367,11 @@ async function refetchNow() {
   const spiritsOnly = spiritsActive(mode);
   S.lastFetchPos = pos;
   S.lastFetchAt = Date.now();
+  saveLastPos(pos);
 
   if (mode === 'cannabis' && (countryOf(pos.lat, pos.lon) === 'UK' || !nearNL(pos.lat, pos.lon))) {
     S.places = [];
+    setStale(false);
     showMessage('notnl', {
       emoji: '🇳🇱',
       title: 'Coffeeshops are only in the Netherlands',
@@ -333,6 +396,7 @@ async function refetchNow() {
     S.failCount = 0;
     S.retryAt = 0;
     S.places = (res?.places || []).map((p) => ({ ...p }));
+    setStale(false);
     recomputePlaces();
     if (!S.places.length) {
       if (mode === 'cannabis' && res?.country && res.country !== 'NL') {
@@ -360,6 +424,7 @@ async function refetchNow() {
       }
     } else {
       renderResult();
+      saveLastResult();
     }
   } catch (err) {
     if (ctl.signal.aborted || err?.name === 'AbortError') return;
@@ -367,7 +432,7 @@ async function refetchNow() {
     // Back off (15 s, 30 s, 60 s, 120 s) instead of hammering the server on every GPS update.
     S.retryAt = Date.now() + BACKOFF_MS[Math.min(S.failCount, BACKOFF_MS.length - 1)];
     S.failCount++;
-    if (silent) return; // keep old result, try again later
+    if (silent && !S.stale) return; // keep old result, try again later
     showMessage('error', {
       emoji: '📡',
       title: 'Something went wrong',
@@ -383,7 +448,7 @@ function onPosition(p) {
   const hadPos = !!S.pos;
   S.pos = { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy };
   // First fix is often a coarse cell/Wi-Fi guess: wait briefly for a better one before searching.
-  if (!S.improveDone && !S.lastFetchPos && !S.places.length && S.pos.accuracy > COARSE_ACCURACY_M) {
+  if (!S.improveDone && !S.lastFetchPos && (!S.places.length || S.stale) && S.pos.accuracy > COARSE_ACCURACY_M) {
     if (!S.improveTimer) {
       if (body.dataset.state === 'locating') els.busyText.textContent = 'Improving location…';
       S.improveTimer = setTimeout(() => {
@@ -397,8 +462,9 @@ function onPosition(p) {
   S.improveDone = true;
   if (S.improveTimer) { clearTimeout(S.improveTimer); S.improveTimer = null; }
   if (!hadPos || needsRefetch()) renderSpirits(); // country may have changed
-  if (needsRefetch()) { refetchNow(); return; }
-  if (S.places.length) { recomputePlaces(); renderResult(); }
+  // Re-aim at the current places from the new fix right away (also the saved ones from last launch).
+  if (S.places.length && body.dataset.state === 'result') { recomputePlaces(); renderResult(); }
+  if (needsRefetch()) refetchNow();
 }
 
 function onPositionError(err) {
@@ -501,8 +567,10 @@ function beginSession() {
 }
 
 function start() {
+  const last = readJson(LAST_POS_KEY);
   const permPromise = !DEMO && IOS_PERM && S.compass !== 'granted' ? requestCompassFromGesture() : null;
   beginSession();
+  if (!DEMO) prefetch(last?.lat, last?.lon);
   if (DEMO) {
     compass.startDemo();
     startGeolocation();
@@ -521,6 +589,15 @@ function start() {
 function resume() {
   beginSession();
   startGeolocation();
+  const last = readJson(LAST_POS_KEY);
+  prefetch(last?.lat, last?.lon); // tiles + hours library in parallel with the GPS fix
+  const saved = loadLastResult();
+  if (saved) {
+    S.places = saved;
+    setStale(true);
+    renderResult();
+    els.refresh.classList.add('spin');
+  }
   if (IOS_PERM) {
     // Already granted this session? Then this resolves without a prompt; otherwise it just rejects.
     try {
@@ -565,7 +642,7 @@ setInterval(() => {
   const t = target();
   const closed = t?.closesAt && new Date(t.closesAt) <= new Date();
   if (needsRefetch() || closed) refetchNow();
-  else if (body.dataset.state === 'result') { els.alts.dataset.key = ''; renderResult(); }
+  else if (body.dataset.state === 'result') renderResult(); // refresh "closes in" labels
 }, 30_000);
 
 document.addEventListener('visibilitychange', () => {
@@ -582,6 +659,11 @@ let relaunch = false;
 try { relaunch = localStorage.getItem(STARTED_KEY) === '1'; } catch { /* private mode */ }
 if (DEMO) start();
 else if (relaunch) resume();
+else {
+  // First launch shows the Start screen: load the opening-hours library while the user reads it.
+  const warm = () => prefetch(NaN, NaN);
+  if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 3000 }); else setTimeout(warm, 1500);
+}
 
 if ('serviceWorker' in navigator && !DEMO) {
   window.addEventListener('load', () => {

@@ -22,6 +22,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: write # delete the superseded OSM cache entry
     steps:
       - uses: actions/checkout@v4
 
@@ -37,41 +40,78 @@ jobs:
           sudo apt-get install -y -q osmium-tool
           pip install -r scripts/requirements.txt
 
-      - name: Date and paths
-        id: date
+      - name: Paths
         run: |
-          echo "d=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
           echo "OSM_DIR=$RUNNER_TEMP/osm" >> "$GITHUB_ENV"
           echo "TILES_DIR=$RUNNER_TEMP/tiles" >> "$GITHUB_ENV"
 
+      # OSM extracts live in actions/cache across days and are brought up to date with Geofabrik's
+      # daily diffs (pyosmium-up-to-date), so a normal run fetches ~10-30 MB instead of ~3.4 GB.
+      # A full download only happens when nothing is cached (first run, or the cache was evicted
+      # after 7 days unused) or the update fails. The concurrency group above serialises runs,
+      # so two runs never update or save the cache at the same time.
       - name: Restore OSM extracts
         id: cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/osm
-          key: pbf-${{ steps.date.outputs.d }}
+          key: pbf-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: pbf-
 
-      - name: Download Geofabrik extracts
+      - name: Update or download Geofabrik extracts
         id: download
+        if: steps.install.outcome == 'success'
         continue-on-error: true
         run: |
-          # Only fetches files missing from today's cache entry; partial downloads never land in the cache.
           mkdir -p "$OSM_DIR"
+          rm -f "$OSM_DIR"/*.part
+          changed=false
           for r in netherlands united-kingdom; do
-            [ -s "$OSM_DIR/$r.osm.pbf" ] && continue
-            rm -f "$OSM_DIR"/*.part
-            curl -fL --retry 3 --retry-delay 20 -sS -A "open-compass-tiles (GitHub Actions)" -o "$OSM_DIR/$r.osm.pbf.part" \
-              "https://download.geofabrik.de/europe/$r-latest.osm.pbf"
-            mv "$OSM_DIR/$r.osm.pbf.part" "$OSM_DIR/$r.osm.pbf"
+            f="$OSM_DIR/$r.osm.pbf"
+            if [ -s "$f" ]; then
+              before=$(stat -c %Y "$f")
+              rc=0
+              # Replication URL + sequence come from the Geofabrik PBF header. rc 1 = size cap hit, go again.
+              for i in 1 2 3; do
+                rc=0
+                pyosmium-up-to-date -v --size 500 --user-agent "open-compass-tiles (GitHub Actions)" "$f" || rc=$?
+                [ "$rc" -eq 1 ] || break
+              done
+              if [ "$rc" -gt 1 ] || ! osmium fileinfo "$f" > /dev/null; then
+                echo "::warning::Updating $r failed (rc=$rc); falling back to a full download."
+                rm -f "$f"
+              elif [ "$(stat -c %Y "$f")" != "$before" ]; then
+                changed=true
+              fi
+            fi
+            if [ ! -s "$f" ]; then
+              curl -fL --retry 3 --retry-delay 20 --speed-limit 200000 --speed-time 120 -sS -A "open-compass-tiles (GitHub Actions)" -o "$f.part" \
+                "https://download.geofabrik.de/europe/$r-latest.osm.pbf"
+              mv "$f.part" "$f"
+              changed=true
+            fi
+            osmium fileinfo -g header.option.osmosis_replication_timestamp "$f"
           done
           ls -la "$OSM_DIR"
+          df -h "$RUNNER_TEMP"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
       - name: Save OSM extracts
-        if: steps.download.outcome == 'success' && steps.cache.outputs.cache-hit != 'true'
+        id: save
+        if: steps.download.outcome == 'success' && steps.download.outputs.changed == 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/osm
-          key: pbf-${{ steps.date.outputs.d }}
+          key: pbf-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Delete superseded OSM cache entry
+        # Keeps the repo cache to one ~3.4 GB entry (limit is 10 GB).
+        if: steps.save.outcome == 'success' && steps.cache.outputs.cache-matched-key != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD_KEY: ${{ steps.cache.outputs.cache-matched-key }}
+        run: gh cache delete "$OLD_KEY" --repo "$GITHUB_REPOSITORY"
 
       - name: Filter extracts
         id: filter
@@ -107,7 +147,17 @@ jobs:
             cp -r "$TILES_DIR" _site/tiles
             echo "Tiles included: $(ls _site/tiles | wc -l) files, $(du -sh _site/tiles | cut -f1)"
           else
-            echo "::warning::Tile build failed or skipped; deploying without tiles (app falls back to Overpass)."
+            echo "::warning::Tile build failed or skipped; reusing the tiles that are live right now."
+            live="https://mxxaxx.github.io/open-compass/tiles"
+            if curl -fsS "$live/meta.json" -o /tmp/meta.json; then
+              mkdir -p _site/tiles
+              python3 -c "import json;print('\n'.join(json.load(open('/tmp/meta.json'))['tiles']))" \
+                | xargs -P 16 -I{} curl -fsS --retry 2 "$live/{}.json" -o "_site/tiles/{}.json"
+              cp /tmp/meta.json _site/tiles/meta.json
+              echo "Reused $(ls _site/tiles | wc -l) live tile files"
+            else
+              echo "::warning::No live tiles either; deploying without tiles (app falls back to Overpass)."
+            fi
           fi
           du -sh _site
 

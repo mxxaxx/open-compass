@@ -6,7 +6,14 @@ import { haversine, bearing, formatDistance, pointInPolygon } from '../geo.js';
 import {
   MODES, countryOf, ukStateOf, buildQuery, evaluateHours, findOpenPlaces, clearCache, RADII, sellsSpirits,
   nearNL, resetEndpoints, queryVariant, OVERPASS_ENDPOINTS, matchesQuery, tileKeysFor,
+  loadHoursLib, hoursLibReady, hoursKey, clearHoursMemo, toPlaces, prefetch,
 } from '../data.js';
+
+// The opening_hours library is loaded lazily; findOpenPlaces awaits it, direct evaluateHours() callers must too.
+assert.equal(hoursLibReady(), false);
+assert.equal(evaluateHours('24/7', 52.37, 4.89).known, false); // not loaded yet -> unknown, never throws
+await loadHoursLib();
+assert.equal(hoursLibReady(), true);
 
 let passed = 0;
 const test = async (name, fn) => {
@@ -746,6 +753,47 @@ await test('tiles: caller abort during tile load -> AbortError', async () => {
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+await test('prefetch: warms meta + first-radius tiles, findOpenPlaces reuses them', async () => {
+  reset();
+  tileServer = serveTiles(overpassFixture());
+  prefetch(AMS.lat, AMS.lon);
+  await new Promise((r) => setTimeout(r, 20));
+  const before = tileCalls.length;
+  assert.ok(tileCalls.includes('meta.json') && tileCalls.includes('209_19.json'), JSON.stringify(tileCalls));
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.equal(res.source, 'tiles');
+  assert.equal(tileCalls.length, before); // nothing fetched twice
+  prefetch(NaN, NaN); // never throws
+});
+
+await test('opening hours memo: shared strings parsed once per region, results identical', () => {
+  clearHoursMemo();
+  const [la, lo] = [AMS.lat, AMS.lon];
+  // Same region -> same key; sun-based values are keyed by rounded position too.
+  assert.equal(hoursKey('Mo-Sa 08:00-22:00', la, lo), hoursKey('Mo-Sa 08:00-22:00', la + 0.2, lo + 0.3));
+  assert.notEqual(hoursKey('Mo-Sa 08:00-22:00', la, lo), hoursKey('Mo-Sa 08:00-22:00', 51.5, -0.12));
+  assert.notEqual(hoursKey('Mo-Fr 09:00-18:00', 51.5, -0.12), hoursKey('Mo-Fr 09:00-18:00', 55.95, -3.19)); // England vs Scotland PH
+  assert.notEqual(hoursKey('sunrise-sunset', la, lo), hoursKey('sunrise-sunset', la + 0.2, lo));
+  assert.equal(hoursKey('sunrise-sunset', la, lo), hoursKey('sunrise-sunset', la + 0.001, lo + 0.001));
+  const a = evaluateHours('Mo-Sa 08:00-22:00; Su 10:00-18:00', la, lo, WED_20);
+  const b = evaluateHours('Mo-Sa 08:00-22:00; Su 10:00-18:00', la + 0.01, lo, WED_20);
+  assert.deepEqual(a, b);
+  b.open = false; // callers get copies, never the memoised object
+  assert.equal(evaluateHours('Mo-Sa 08:00-22:00; Su 10:00-18:00', la, lo, WED_20).open, true);
+  assert.equal(evaluateHours('Mo-Sa 08:00-22:00; Su 10:00-18:00', la, lo, new Date('2026-12-16T22:00:00Z')).open, false);
+  assert.equal(evaluateHours('garbage!!', la, lo, WED_20).known, false);
+  assert.equal(evaluateHours('garbage!!', la, lo, WED_20).known, false); // memoised failure
+});
+
+await test('toPlaces: maxDistance skips far elements before evaluating hours', () => {
+  const all = toPlaces(overpassFixture(), { ...AMS, mode: 'alcohol', now: WED_20 });
+  const near = toPlaces(overpassFixture(), { ...AMS, mode: 'alcohol', now: WED_20, maxDistance: 1000 });
+  assert.ok(all.some((p) => p.name === 'Far drinks'));
+  assert.ok(!near.some((p) => p.name === 'Far drinks'));
+  assert.ok(near.every((p) => p.distance <= 1000));
+  assert.deepEqual(near.map((p) => p.id), all.filter((p) => p.distance <= 1000).map((p) => p.id));
 });
 
 await test('MODES exported', () => {

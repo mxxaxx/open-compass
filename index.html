@@ -18,6 +18,10 @@
   <link rel="apple-touch-icon" href="./icons/icon-180.png" sizes="180x180">
   <link rel="stylesheet" href="./styles.css">
   <script type="module" src="./app.js"></script>
+  <!-- Fetch app.js's imports in parallel instead of after it (vendor/opening_hours.mjs is loaded lazily) -->
+  <link rel="modulepreload" href="./data.js">
+  <link rel="modulepreload" href="./compass.js">
+  <link rel="modulepreload" href="./geo.js">
 </head>
 <body data-mode="alcohol" data-state="idle">
   <div class="app">
