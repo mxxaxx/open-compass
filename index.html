@@ -49,19 +49,29 @@
         <div class="dial" id="dial">
           <svg class="dial-svg" viewBox="-200 -200 400 400" aria-hidden="true">
             <defs>
-              <radialGradient id="face" cx="50%" cy="42%" r="62%">
-                <stop offset="0%" stop-color="#1d2128"/>
-                <stop offset="100%" stop-color="#0f1115"/>
+              <radialGradient id="face" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#1c2027"/>
+                <stop offset="70%" stop-color="#15181e"/>
+                <stop offset="100%" stop-color="#0e1014"/>
               </radialGradient>
             </defs>
-            <circle r="196" fill="url(#face)" stroke="#262a33" stroke-width="2"/>
-            <circle r="150" fill="none" stroke="#1f232b" stroke-width="1.5"/>
+            <circle class="face" r="197" fill="url(#face)"/>
+            <circle class="ring-outer" r="197" fill="none"/>
+            <circle class="ring-fine" r="186" fill="none" pathLength="360"/>
+            <circle class="ring-inner" r="146" fill="none"/>
             <g id="ticks"></g>
-            <g class="cardinals" font-weight="800" text-anchor="middle" dominant-baseline="central">
-              <text class="card-n" x="0" y="-130" font-size="34">N</text>
-              <text x="130" y="0" font-size="26" transform="rotate(90 130 0)">E</text>
-              <text x="0" y="130" font-size="26" transform="rotate(180 0 130)">S</text>
-              <text x="-130" y="0" font-size="26" transform="rotate(-90 -130 0)">W</text>
+            <g class="intercard">
+              <circle cx="0" cy="-130" r="3" transform="rotate(45)"/>
+              <circle cx="0" cy="-130" r="3" transform="rotate(135)"/>
+              <circle cx="0" cy="-130" r="3" transform="rotate(225)"/>
+              <circle cx="0" cy="-130" r="3" transform="rotate(315)"/>
+            </g>
+            <path class="north-mark" d="M0 -165 L8.5 -151 L-8.5 -151 Z"/>
+            <g class="cardinals" text-anchor="middle" dominant-baseline="central">
+              <text class="card-n" x="0" y="-124" font-size="34">N</text>
+              <text x="124" y="0" font-size="25" transform="rotate(90 124 0)">E</text>
+              <text x="0" y="124" font-size="25" transform="rotate(180 0 124)">S</text>
+              <text x="-124" y="0" font-size="25" transform="rotate(-90 -124 0)">W</text>
             </g>
           </svg>
           <div class="arrow" id="arrow" aria-hidden="true">
@@ -71,6 +81,7 @@
             </svg>
           </div>
         </div>
+        <div class="glass" aria-hidden="true"></div>
         <div class="hub" aria-hidden="true"></div>
         <div class="sweep" aria-hidden="true"></div>
       </div>

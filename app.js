@@ -1,6 +1,7 @@
 // Open Compass — UI controller.
 import { findOpenPlaces, countryOf, nearNL } from './data.js';
 import { haversine, bearing, formatDistance } from './geo.js';
+import { createCompass, norm } from './compass.js';
 
 const params = new URLSearchParams(location.search);
 const DEMO = params.get('demo') === '1';
@@ -8,7 +9,6 @@ const DEMO_POS = { lat: 52.3791, lon: 4.9003, accuracy: 12 };
 
 const REFETCH_MOVE_M = 100;
 const REFETCH_EVERY_MS = 3 * 60 * 1000;
-const COMPASS_GRACE_MS = 2500;
 const MODE_KEY = 'open-compass:mode';
 const SPIRITS_KEY = 'open-compass:spiritsOnly';
 const STARTED_KEY = 'open-compass:started';
@@ -57,16 +57,10 @@ const S = {
   retryAt: 0,              // no automatic refetch before this time
   improveTimer: null,      // waiting for a better first GPS fix
   improveDone: false,
-  heading: null,           // degrees, null = unknown
-  compassSeen: false,
-  compass: 'unknown',      // 'unknown' | 'granted' | 'denied' | 'none'
+  compass: 'unknown',      // mirrors compass.state.status: 'unknown' | 'granted' | 'denied' | 'none'
   compassInaccurate: false,
   holdFlat: false,
   announced: { id: null, dist: 0, at: 0 },
-  // smoothed (unwrapped) display angles
-  dispHeading: 0,
-  dispBearing: 0,
-  bearingInit: false,
 };
 
 function loadMode() {
@@ -187,8 +181,9 @@ const CLOCK_WORDS = ['twelve', 'one', 'two', 'three', 'four', 'five', 'six', 'se
 const COMPASS_WORDS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 function directionPhrase(b) {
   if (!isFinite(b)) return '';
-  if (DEMO || (S.heading != null && S.compass === 'granted')) {
-    const rel = norm(b - (S.heading ?? 0));
+  const h = compass.state.heading;
+  if (DEMO || (h != null && S.compass === 'granted')) {
+    const rel = norm(b - (h ?? 0));
     return `at ${CLOCK_WORDS[Math.round(rel / 30) % 12]} o'clock`;
   }
   return `to the ${COMPASS_WORDS[Math.round(norm(b) / 45) % 8]}`;
@@ -271,7 +266,11 @@ function renderResult() {
         <span class="alt-name">${esc(p.name || p.kind)}<small>${esc(p.kind || '')} · ${esc(openLabel(p).text)}</small></span>
         <span class="alt-dist">${esc(formatDistance(p.distance))}</span>
       </button></li>`).join('');
+    altArrows = [...els.alts.querySelectorAll('.alt')].map((btn) => ({
+      el: btn.firstElementChild, place: alts.find((p) => String(p.id) === btn.dataset.id), last: null,
+    })).filter((a) => a.el && a.place);
   }
+  updateAltArrows(compassHeadingShown);
   if (body.dataset.state !== 'result') setState('result');
   announce(t);
 }
@@ -440,118 +439,48 @@ function startGeolocation(force = false) {
   });
 }
 
-// ---------------------------------------------------------------- heading
-function screenAngle() {
-  const a = screen.orientation?.angle ?? window.orientation ?? 0;
-  return Number(a) || 0;
-}
-const norm = (d) => ((d % 360) + 360) % 360;
+// ---------------------------------------------------------------- heading (see compass.js)
+let altArrows = [];            // [{ el, place, last }] mini arrows in the alternatives list
+let compassHeadingShown = 0;   // heading the dial is currently drawn at
 
-function setHeading(h) {
-  if (h == null || isNaN(h)) return;
-  S.heading = norm(h);
-  if (!S.compassSeen) {
-    S.compassSeen = true;
-    S.compass = 'granted';
-    showNote();
+// Mini arrows point relative to the phone: bearing - heading. Dead-banded, one write per arrow.
+function updateAltArrows(h) {
+  for (const a of altArrows) {
+    const rot = norm(a.place.bearing - h);
+    if (!isFinite(rot)) continue;
+    if (a.last != null && Math.abs(((rot - a.last + 540) % 360) - 180) < 0.5) continue;
+    a.last = a.last == null ? rot : a.last + (((rot - a.last + 540) % 360) - 180);
+    a.el.style.transform = `rotate(${a.last.toFixed(1)}deg)`;
   }
 }
 
-function onOrientationIOS(e) {
-  const acc = e.webkitCompassAccuracy;
-  const bad = typeof acc === 'number' && (acc < 0 || acc > 25);
-  if (bad !== S.compassInaccurate) { S.compassInaccurate = bad; showNote(); }
-  if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) {
-    setHeading(e.webkitCompassHeading + screenAngle());
-  } else if (e.absolute && e.alpha != null) {
-    setHeading(360 - e.alpha + screenAngle());
-  }
-}
-function onOrientationAbsolute(e) {
-  if (e.alpha == null) return;
-  if (e.beta != null) {
-    const tilt = Math.abs(e.beta);
-    const flat = S.holdFlat ? tilt > 50 : tilt > 60; // hysteresis: no flicker around the threshold
-    if (flat !== S.holdFlat) { S.holdFlat = flat; showNote(); }
-  }
-  setHeading(360 - e.alpha + screenAngle());
-}
-
-let orientationListening = false;
-function listenOrientation() {
-  if (orientationListening) return;
-  orientationListening = true;
-  S.compass = 'granted';
-  if ('ondeviceorientationabsolute' in window) {
-    window.addEventListener('deviceorientationabsolute', onOrientationAbsolute);
-  } else {
-    // iOS (webkitCompassHeading) or browsers reporting absolute=true on deviceorientation
-    window.addEventListener('deviceorientation', onOrientationIOS);
-  }
-  setTimeout(() => {
-    if (!S.compassSeen) { S.compass = 'none'; showNote(); }
-  }, COMPASS_GRACE_MS);
-}
-
-function startDemoHeading() {
-  S.compassSeen = true;
-  const t0 = performance.now();
-  const tick = () => {
-    // slow sweep with a gentle wobble, like a hand-held phone
-    const t = (performance.now() - t0) / 1000;
-    S.heading = norm(t * 14 + Math.sin(t * 1.3) * 6);
-  };
-  tick();
-  setInterval(tick, 50);
-}
-
-// ---------------------------------------------------------------- animation
-function approach(cur, target, k) {
-  const delta = ((target - cur) % 360 + 540) % 360 - 180; // shortest path, -180..180
-  return Math.abs(delta) < 0.05 ? cur + delta : cur + delta * k;
-}
-
-let lastFrame = performance.now();
-function frame(now) {
-  const dt = Math.min(100, now - lastFrame);
-  lastFrame = now;
-  const k = 1 - Math.exp(-dt / 90);
-
-  const h = S.heading ?? 0;
-  S.dispHeading = approach(S.dispHeading, h, k);
-  els.dial.style.transform = `rotate(${(-S.dispHeading).toFixed(2)}deg)`;
-
-  const t = body.dataset.state === 'result' ? target() : null;
-  if (t && isFinite(t.bearing)) {
-    if (!S.bearingInit) { S.dispBearing = t.bearing; S.bearingInit = true; }
-    S.dispBearing = approach(S.dispBearing, t.bearing, 1 - Math.exp(-dt / 140));
-    els.arrow.style.transform = `rotate(${S.dispBearing.toFixed(2)}deg)`;
-    // mini arrows in the alternatives list (relative to phone)
-    const altBtns = els.alts.querySelectorAll('.alt');
-    altBtns.forEach((btn) => {
-      const p = S.places.find((x) => String(x.id) === btn.dataset.id);
-      if (p) btn.firstElementChild.style.transform = `rotate(${(p.bearing - S.dispHeading).toFixed(1)}deg)`;
-    });
-  }
-  requestAnimationFrame(frame);
-}
-requestAnimationFrame(frame);
-
-// ---------------------------------------------------------------- start / events
-function handleCompassPermission(promise) {
-  return Promise.resolve(promise).then((res) => {
-    if (res === 'granted') listenOrientation();
-    else S.compass = 'denied';
-    showNote();
-  }, () => { S.compass = 'denied'; showNote(); });
-}
+const compass = createCompass({
+  dial: els.dial,
+  arrow: els.arrow,
+  getBearing: () => {
+    if (body.dataset.state !== 'result') return null;
+    const t = target();
+    return t && isFinite(t.bearing) ? t.bearing : null;
+  },
+  onRender: (h) => {
+    compassHeadingShown = h;
+    if (altArrows.length && body.dataset.state === 'result') updateAltArrows(h);
+  },
+  onChange: (st) => {
+    const changed = S.compass !== st.status || S.compassInaccurate !== st.inaccurate || S.holdFlat !== st.holdFlat;
+    S.compass = st.status;
+    S.compassInaccurate = st.inaccurate;
+    S.holdFlat = st.holdFlat;
+    if (changed) showNote();
+  },
+});
 
 // iOS: requestPermission MUST be called synchronously inside the user gesture, before any await.
 function requestCompassFromGesture() {
-  let p;
-  try { p = DeviceOrientationEvent.requestPermission(); } catch (e) { p = Promise.reject(e); }
-  return handleCompassPermission(p);
+  const p = compass.requestPermission();
+  return p.finally(showNote);
 }
+function listenOrientation() { compass.start(); }
 
 // ---------------------------------------------------------------- wake lock
 let wakeLock = null;
@@ -575,7 +504,7 @@ function start() {
   const permPromise = !DEMO && IOS_PERM && S.compass !== 'granted' ? requestCompassFromGesture() : null;
   beginSession();
   if (DEMO) {
-    startDemoHeading();
+    compass.startDemo();
     startGeolocation();
   } else if (permPromise) {
     // One prompt at a time: ask for location once the motion prompt is answered.

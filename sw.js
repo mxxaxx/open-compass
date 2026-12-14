@@ -1,5 +1,5 @@
 /* Open Compass service worker */
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = `open-compass-${VERSION}`;
 
 const SHELL = [
@@ -8,6 +8,7 @@ const SHELL = [
   './styles.css',
   './app.js',
   './geo.js',
+  './compass.js',
   './data.js',
   './vendor/opening_hours.mjs',
   './manifest.webmanifest',
