@@ -1,6 +1,7 @@
 // Geodesy helpers. All angles in degrees, distances in metres.
 
-const R = 6371008.8; // mean Earth radius (m)
+export const EARTH_R = 6371008.8; // mean Earth radius (m)
+const R = EARTH_R;
 const toRad = (d) => (d * Math.PI) / 180;
 const toDeg = (r) => (r * 180) / Math.PI;
 
@@ -36,9 +37,11 @@ export function formatDistance(m) {
 /** Ray-casting point-in-polygon test. `poly` is an array of [lon, lat] pairs. */
 export function pointInPolygon(lat, lon, poly) {
   let inside = false;
+  // Indexed access, no destructuring: this runs per place on every search (countryOf).
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i];
-    const [xj, yj] = poly[j];
+    const pi = poly[i];
+    const pj = poly[j];
+    const xi = pi[0], yi = pi[1], xj = pj[0], yj = pj[1];
     if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;

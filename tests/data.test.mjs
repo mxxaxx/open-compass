@@ -808,6 +808,38 @@ await test('prefetch: warms meta + first-radius tiles, findOpenPlaces reuses the
   prefetch(NaN, NaN); // never throws
 });
 
+await test('tiles: radius cut matches haversine exactly (bbox prefilter never drops a place)', async () => {
+  reset();
+  // Deterministic points scattered 1.3-1.7 km around Dam square, all open: exactly those within 1500 m count.
+  const els = [];
+  for (let i = 0; i < 400; i++) {
+    const a = (i * 137.508) * Math.PI / 180;
+    const r = 1300 + ((i * 7919) % 400);
+    els.push({ type: 'node', id: 9000 + i, ...off(r * Math.cos(a), r * Math.sin(a)), tags: { shop: 'supermarket', opening_hours: '24/7' } });
+  }
+  tileServer = serveTiles(els);
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.equal(res.source, 'tiles');
+  assert.equal(res.radiusUsed, 1500);
+  const want = els.filter((e) => haversine(AMS.lat, AMS.lon, e.lat, e.lon) <= 1500).map((e) => `node/${e.id}`);
+  assert.ok(want.length > 50 && want.length < 400, want.length);
+  assert.deepEqual(res.places.map((p) => p.id).sort(), want.sort());
+  // Same tiles, other filter (cached separately per mode/variant).
+  const can = await findOpenPlaces({ ...AMS, mode: 'cannabis', now: WED_20 });
+  assert.deepEqual(can.places, []);
+});
+
+await test('hoursKey: region part unchanged (NL / UK nations / border guesses)', () => {
+  assert.equal(hoursKey('24/7', 52.37, 4.89), 'nl||24/7');
+  assert.equal(hoursKey('24/7', 51.5, -0.12), 'gb|England|24/7');
+  assert.equal(hoursKey('24/7', 55.95, -3.19), 'gb|Scotland|24/7');
+  assert.equal(hoursKey('24/7', 54.6, -5.93), 'gb|Northern Ireland|24/7');
+  assert.equal(hoursKey('24/7', 50.85, 4.35), 'be||24/7'); // Brussels
+  assert.equal(hoursKey('24/7', 50.94, 6.96), 'de||24/7'); // Cologne
+  assert.equal(hoursKey('24/7', 53.35, -6.26), 'ie||24/7'); // Dublin
+  assert.equal(hoursKey('sunrise-sunset', 52.37, 4.89), 'nl||sunrise-sunset|52.35,4.90');
+});
+
 await test('opening hours memo: shared strings parsed once per region, results identical', () => {
   clearHoursMemo();
   const [la, lo] = [AMS.lat, AMS.lon];
