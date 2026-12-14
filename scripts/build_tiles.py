@@ -217,9 +217,30 @@ def process_file(path, out, index):
 
 
 def point_of(el):
-    if el['type'] == 'node':
+    if 'lat' in el:
         return el['lat'], el['lon']
     return el['center']['lat'], el['center']['lon']
+
+
+# Output format (TILES.md "Tile layout"). Every change here must stay readable by app versions
+# already in the wild, since a cached app can meet freshly built tiles:
+#  - coordinates rounded to 5 decimals (~1.1 m), plenty for distance/bearing;
+#  - ways/relations carry their center as top-level lat/lon (data.js coordsOf() has always read
+#    top-level lat/lon before `center`), saving the nested object;
+#  - only tags the client reads (addr:postcode is never shown, so it is dropped).
+COORD_DECIMALS = 5
+TILE_TAGS = tuple(k for k in KEEP_TAGS if k != 'addr:postcode')
+
+
+def tile_element(el):
+    """Compact, client-compatible form of a collected element for writing into a tile."""
+    lat, lon = point_of(el)
+    tags = el['tags']
+    return {
+        'type': el['type'], 'id': el['id'],
+        'lat': round(lat, COORD_DECIMALS), 'lon': round(lon, COORD_DECIMALS),
+        'tags': {k: tags[k] for k in TILE_TAGS if k in tags},
+    }
 
 
 def write_tiles(elements, out_dir):
@@ -230,15 +251,16 @@ def write_tiles(elements, out_dir):
             os.remove(os.path.join(out_dir, name))
     tiles = defaultdict(list)
     for el in elements.values():
-        tiles[tile_key(*point_of(el))].append(el)
+        out = tile_element(el)
+        tiles[tile_key(out['lat'], out['lon'])].append(out)
     order = {'node': 0, 'way': 1, 'relation': 2}
     total_bytes = 0
     for key, els in tiles.items():
         els.sort(key=lambda e: (order[e['type']], e['id']))
-        data = json.dumps({'elements': els}, separators=(',', ':'), ensure_ascii=False)
-        with open(os.path.join(out_dir, f'{key}.json'), 'w', encoding='utf-8') as f:
+        data = json.dumps({'elements': els}, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+        with open(os.path.join(out_dir, f'{key}.json'), 'wb') as f:
             f.write(data)
-        total_bytes += len(data.encode('utf-8'))
+        total_bytes += len(data)
 
     def sort_key(k):
         a, b = k.split('_')

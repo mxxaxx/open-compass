@@ -640,6 +640,35 @@ await test('tiles: used first, Overpass not called; same places as Overpass path
   assert.deepEqual(ov.places.map((p) => p.id), res.places.map((p) => p.id));
 });
 
+await test('tiles: compact format (top-level lat/lon for ways, 5 decimals, no postcode) = old format', async () => {
+  // build_tiles.py tile_element(): what every app version must read the same as the old format.
+  const r5 = (x) => Math.round(x * 1e5) / 1e5;
+  const compact = (e) => {
+    const c = e.center || e;
+    const { 'addr:postcode': _pc, ...tags } = e.tags || {};
+    return { type: e.type, id: e.id, lat: r5(c.lat), lon: r5(c.lon), tags };
+  };
+  const old = overpassFixture();
+  assert.ok(old.some((e) => e.center), 'fixture has a center-style element');
+  const results = [];
+  for (const elements of [old, old.map(compact)]) {
+    for (const mode of ['alcohol', 'cannabis']) {
+      reset();
+      tileServer = serveTiles(elements);
+      const res = await findOpenPlaces({ ...AMS, mode, now: WED_20 });
+      assert.equal(res.source, 'tiles');
+      assert.equal(calls.length, 0);
+      results.push(res.places.map((p) => ({ ...p, lat: undefined, lon: undefined, distance: undefined, bearing: undefined, d: p.distance })));
+    }
+  }
+  for (let i = 0; i < 2; i++) {
+    const [a, b] = [results[i], results[i + 2]];
+    assert.deepEqual(b.map((p) => ({ ...p, d: 0 })), a.map((p) => ({ ...p, d: 0 })));
+    a.forEach((p, j) => assert.ok(Math.abs(p.d - b[j].d) < 1.5, `${p.id}: ${p.d} vs ${b[j].d}`)); // 5 dp ~ 1.1 m
+  }
+  assert.ok(results[0].length > 0 && results[1].length > 0);
+});
+
 await test('tiles: radius filter across tile borders', async () => {
   reset();
   const U = { lat: 52.26, lon: 4.8926 }; // tile 209_19, 1.1 km north of the 208/209 border
