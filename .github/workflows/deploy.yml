@@ -175,13 +175,28 @@ jobs:
           path: ${{ runner.temp }}/filtered
           key: filtered-${{ hashFiles('.github/workflows/deploy.yml') }}${{ steps.download.outputs.stamp }}
 
+      - name: Overture places (location-only extras, optional)
+        # Places OSM lacks; the app shows them as "Hours unknown". If this fails the tiles are OSM-only.
+        id: overture
+        if: steps.filter.outcome == 'success' || steps.filtered-cache.outputs.cache-hit == 'true'
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          pip install 'duckdb>=1.1,<3'
+          python scripts/build_overture.py --out "$RUNNER_TEMP/overture.json"
+
       - name: Build tiles
         id: tiles
         if: steps.filter.outcome == 'success' || steps.filtered-cache.outputs.cache-hit == 'true'
         continue-on-error: true
         run: |
-          python scripts/build_tiles.py --out "$TILES_DIR" \
+          extra=()
+          if [ "${{ steps.overture.outcome }}" = "success" ] && [ -s "$RUNNER_TEMP/overture.json" ]; then
+            extra=(--extra "$RUNNER_TEMP/overture.json")
+          fi
+          python scripts/build_tiles.py --out "$TILES_DIR" "${extra[@]}" \
             "$RUNNER_TEMP/filtered/netherlands.osm.pbf" "$RUNNER_TEMP/filtered/united-kingdom.osm.pbf"
+          if [ ${#extra[@]} -gt 0 ]; then cp scripts/overture-NOTICE.txt "$TILES_DIR/NOTICE-overture.txt"; fi
 
       - name: Assemble site
         run: |
@@ -202,6 +217,7 @@ jobs:
               python3 -c "import json;print('\n'.join(json.load(open('/tmp/meta.json'))['tiles']))" \
                 | xargs -P 16 -I{} curl -fsS --retry 2 "$live/{}.json" -o "_site/tiles/{}.json"
               cp /tmp/meta.json _site/tiles/meta.json
+              curl -fsS "$live/NOTICE-overture.txt" -o _site/tiles/NOTICE-overture.txt || true  # licence notice, if any
               echo "Reused $(ls _site/tiles | wc -l) live tile files"
             else
               echo "::warning::No live tiles either; deploying without tiles (app falls back to Overpass)."

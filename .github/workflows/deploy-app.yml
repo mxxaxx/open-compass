@@ -34,6 +34,7 @@ jobs:
             python3 -c "import json;print('\n'.join(json.load(open('/tmp/meta.json'))['tiles']))" \
               | xargs -P 16 -I{} curl -fsS --retry 2 "$live/{}.json" -o "_site/tiles/{}.json"
             cp /tmp/meta.json _site/tiles/meta.json
+            curl -fsS "$live/NOTICE-overture.txt" -o _site/tiles/NOTICE-overture.txt || true  # licence notice, if any
             echo "Reused $(ls _site/tiles | wc -l) live tile files"
           else
             echo "::warning::No live tiles; deploying without tiles (app falls back to Overpass)."

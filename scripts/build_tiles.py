@@ -27,6 +27,16 @@ KEEP_TAGS = (
     'cannabis', 'cannabis:recreational', 'cannabis:cbd', 'access',
     'addr:street', 'addr:housenumber', 'addr:postcode', 'addr:city',
 )
+# Extra (non-OSM) elements keep these too; `source` marks where they came from (e.g. 'overture').
+EXTRA_KEEP_TAGS = KEEP_TAGS + ('source',)
+DUP_NAME_RADIUS_M = 80   # same/similar name within this distance -> duplicate of the OSM place
+DUP_ANY_RADIUS_M = 25    # any OSM place of the same kind this close -> duplicate
+NAME_STOPWORDS = {
+    'the', 'de', 'het', 'een', 'and', 'en', 'ltd', 'limited', 'bv', 'b', 'v', 'co', 'coffeeshop', 'coffee',
+    'shop', 'slijterij', 'wijnen', 'wijnhandel', 'wijnkoperij', 'wines', 'wine', 'drinks', 'off', 'licence',
+    'license', 'store', 'liquor', 'liquors', 'bar', 'pub', 'cafe', 'café', 'club', 'nightclub', 'inn',
+    'supermarkt', 'supermarket', 'express', 'local', 'to', 'go',
+}
 
 ALCOHOL_SHOPS = {'alcohol', 'wine', 'beverages', 'supermarket', 'convenience'}
 UK_SMALL_SHOPS = {'newsagent', 'kiosk', 'deli'}
@@ -217,9 +227,98 @@ def process_file(path, out, index):
 
 
 def point_of(el):
-    if 'lat' in el:
+    if 'lat' in el:  # nodes, compact elements and extra (non-OSM) point elements
         return el['lat'], el['lon']
     return el['center']['lat'], el['center']['lon']
+
+
+def name_tokens(tags):
+    """Normalised name/brand tokens for duplicate matching ('Gall & Gall | Den Haag | X 1' -> {'gall'})."""
+    toks = set()
+    for key in ('name', 'brand'):
+        v = tags.get(key)
+        if not v:
+            continue
+        v = v.split('|')[0].lower().replace('&', ' ')
+        words = ''.join(ch if ch.isalnum() else ' ' for ch in v).split()
+        kept = {w for w in words if w not in NAME_STOPWORDS and len(w) > 1}
+        toks |= kept or set(words)
+    return toks
+
+
+def kind_of(tags):
+    """Coarse kind for the 'any place this close' duplicate rule: a slijterij next to a supermarket,
+    or a club next to a pub, are different places."""
+    amenity = tags.get('amenity')
+    if amenity == 'coffeeshop' or tags.get('shop') == 'cannabis' or tags.get('cannabis'):
+        return 'cannabis'
+    if amenity == 'nightclub':
+        return 'club'
+    if amenity in VENUE_AMENITIES:
+        return 'bar'
+    if tags.get('shop') in ('supermarket', 'convenience'):
+        return 'grocery'
+    return 'liquor'
+
+
+def _dist_m(a, b):
+    lat1, lon1 = a
+    lat2, lon2 = b
+    x = math.radians(lon2 - lon1) * math.cos(math.radians((lat1 + lat2) / 2))
+    y = math.radians(lat2 - lat1)
+    return 6371000 * math.hypot(x, y)
+
+
+def merge_extras(elements, extras):
+    """Add non-OSM elements (e.g. Overture) to `elements` unless they duplicate an OSM element
+    or an extra already added. Returns (added, dropped_as_duplicate)."""
+    cell = 0.002  # ~220 m lat; a 3x3 neighbourhood of cells covers DUP_NAME_RADIUS_M
+    grid = defaultdict(list)
+
+    def key(lat, lon):
+        return math.floor(lat / cell), math.floor(lon / cell)
+
+    def add_to_grid(p, tags):
+        grid[key(*p)].append((p, kind_of(tags), name_tokens(tags)))
+
+    def is_dup(p, kind, toks):
+        ki, kj = key(*p)
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                for q, qkind, qtoks in grid.get((ki + di, kj + dj), ()):
+                    d = _dist_m(p, q)
+                    if d <= DUP_ANY_RADIUS_M and qkind == kind:
+                        return True
+                    if d <= DUP_NAME_RADIUS_M and toks & qtoks:
+                        return True
+        return False
+
+    for el in elements.values():
+        add_to_grid(point_of(el), el['tags'])
+    added = dropped = 0
+    for ex in extras:
+        try:
+            p = (float(ex['lat']), float(ex['lon']))
+            tags = ex['tags']
+            ex_id = ex['id']
+            kind, toks = kind_of(tags), name_tokens(tags)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        if not included(tags):
+            continue
+        if is_dup(p, kind, toks):
+            dropped += 1
+            continue
+        el_type = str(ex.get('type') or 'extra')
+        if el_type in ('node', 'way', 'relation'):
+            el_type = 'extra'  # never collide with OSM ids
+        elements[(el_type, ex_id)] = {
+            'type': el_type, 'id': ex_id, 'lat': p[0], 'lon': p[1],
+            'tags': {k: tags[k] for k in EXTRA_KEEP_TAGS if k in tags},
+        }
+        add_to_grid(p, tags)
+        added += 1
+    return added, dropped
 
 
 # Output format (TILES.md "Tile layout"). Every change here must stay readable by app versions
@@ -227,9 +326,10 @@ def point_of(el):
 #  - coordinates rounded to 5 decimals (~1.1 m), plenty for distance/bearing;
 #  - ways/relations carry their center as top-level lat/lon (data.js coordsOf() has always read
 #    top-level lat/lon before `center`), saving the nested object;
-#  - only tags the client reads (addr:postcode is never shown, so it is dropped).
+#  - only tags the client reads (addr:postcode is never shown, so it is dropped);
+#  - extra (non-OSM) places have their own `type` (e.g. 'overture'), a string id and a `source` tag.
 COORD_DECIMALS = 5
-TILE_TAGS = tuple(k for k in KEEP_TAGS if k != 'addr:postcode')
+TILE_TAGS = tuple(k for k in EXTRA_KEEP_TAGS if k != 'addr:postcode')
 
 
 def tile_element(el):
@@ -256,7 +356,7 @@ def write_tiles(elements, out_dir):
     order = {'node': 0, 'way': 1, 'relation': 2}
     total_bytes = 0
     for key, els in tiles.items():
-        els.sort(key=lambda e: (order[e['type']], e['id']))
+        els.sort(key=lambda e: (order.get(e['type'], 3), e['type'], str(e['id']).zfill(20)))
         data = json.dumps({'elements': els}, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
         with open(os.path.join(out_dir, f'{key}.json'), 'wb') as f:
             f.write(data)
@@ -285,6 +385,10 @@ def main(argv=None):
     ap.add_argument('--out', required=True, help='output directory (e.g. tiles)')
     ap.add_argument('--index', default='flex_mem',
                     help="pyosmium node location index (default flex_mem; e.g. 'sparse_file_array,nodes.idx')")
+    ap.add_argument('--extra', action='append', default=[],
+                    help='JSON file {"elements": [...]} of non-OSM places (e.g. from build_overture.py); '
+                         'merged after OSM, duplicates of OSM places dropped. Repeatable; a missing or '
+                         'invalid file is skipped with a warning.')
     ap.add_argument('inputs', nargs='+', help='.osm.pbf / .osm input files')
     args = ap.parse_args(argv)
 
@@ -299,6 +403,18 @@ def main(argv=None):
         print('error: no elements found', file=sys.stderr)
         return 1
 
+    for path in args.extra:
+        try:
+            with open(path, encoding='utf-8') as f:
+                extras = json.load(f)['elements']
+            if not isinstance(extras, list):
+                raise TypeError('"elements" is not a list')
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            print(f'warning: skipping extra {path}: {err}', file=sys.stderr)
+            continue
+        added, dropped = merge_extras(elements, extras)
+        print(f'{path}: +{added} elements ({dropped} duplicates of existing places dropped)', file=sys.stderr)
+
     n_tiles, total_bytes = write_tiles(elements, args.out)
 
     by_type = Counter(el['type'] for el in elements.values())
@@ -306,7 +422,9 @@ def main(argv=None):
         ('shop=' + el['tags']['shop']) if 'shop' in el['tags']
         else ('amenity=' + el['tags']['amenity']) if 'amenity' in el['tags']
         else 'other'
-        for el in elements.values())
+        for el in elements.values() if el['type'] in ('node', 'way', 'relation'))
+    by_kind.update(f"{el['tags'].get('source', el['type'])} (extra)" for el in elements.values()
+                   if el['type'] not in ('node', 'way', 'relation'))
     print(f'elements: {len(elements)} ({", ".join(f"{k}={v}" for k, v in sorted(by_type.items()))})')
     for kind, n in by_kind.most_common():
         print(f'  {kind}: {n}')

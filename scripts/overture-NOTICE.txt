@@ -1,0 +1,13 @@
+Some places in these tiles (elements with "type":"overture" / tag source=overture) come from
+Overture Maps Places (https://overturemaps.org), licensed under CDLA-Permissive-2.0
+(https://cdla.dev/permissive-2-0/). They are locations only: Overture has no opening hours, so
+the app shows them as "Hours unknown". Overture Places includes data from Foursquare OS Places,
+licensed under the Apache License 2.0 (http://www.apache.org/licenses/LICENSE-2.0):
+
+  © 2025 Foursquare Labs, Inc. All rights reserved. The Foursquare OS Places dataset is licensed
+  under the Apache License, Version 2.0. Changes: filtered to liquor stores, supermarkets,
+  coffeeshops, bars, pubs and nightclubs in NL/GB, converted to OpenStreetMap-style tags,
+  duplicates of OpenStreetMap places removed.
+
+and from AllThePlaces (CC0-1.0). All other elements: © OpenStreetMap contributors, ODbL 1.0
+(https://www.openstreetmap.org/copyright).

@@ -667,6 +667,8 @@ function matchesMode(mode, t) {
   return isCannabisShop(t);
 }
 
+const OSM_TYPES = new Set(['node', 'way', 'relation']);
+
 /** Turn raw Overpass elements into Place objects (unfiltered by open state). */
 export function toPlaces(elements, opts) {
   return shapePlaces(elements, opts, null);
@@ -712,12 +714,41 @@ function shapePlaces(elements, { lat, lon, mode, now = new Date(), spiritsOnly =
         openingHours: t.opening_hours || null,
         address: addressOf(t),
         country,
+        // 'osm', or the open dataset a tile's extra element came from ('overture': location
+        // only, never opening hours, so such places are always hoursKnown=false).
+        source: OSM_TYPES.has(el.type) ? 'osm' : String(t.source || el.type),
       });
     } catch {
       // Skip malformed element.
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------- ranking
+
+// An hours-unknown place may be offered as an alternative ahead of farther known-open ones
+// only when it is much closer than the nearest known-open place: both limits apply.
+export const UNKNOWN_NEAR_RATIO = 1 / 3;
+export const UNKNOWN_NEAR_MAX_M = 300;
+
+/**
+ * Order open / hours-unknown places (findOpenPlaces output) for display: known-open places
+ * by distance, then hours-unknown ones by distance. The nearest known-open place always comes
+ * first; one hours-unknown place that is much closer than it (< UNKNOWN_NEAR_RATIO of its
+ * distance and < UNKNOWN_NEAR_MAX_M) is moved up to second place so it shows among the
+ * alternatives. With no known-open place, hours-unknown places are simply sorted by distance.
+ * `hoursKnown` places are assumed open (closed ones are dropped before). Returns a new array.
+ */
+export function rankPlaces(places) {
+  const byDistance = (a, b) => a.distance - b.distance;
+  const known = places.filter((p) => p.hoursKnown).sort(byDistance);
+  const unknown = places.filter((p) => !p.hoursKnown).sort(byDistance);
+  if (!known.length) return unknown;
+  const near = unknown.length
+    && unknown[0].distance < Math.min(known[0].distance * UNKNOWN_NEAR_RATIO, UNKNOWN_NEAR_MAX_M);
+  if (!near) return [...known, ...unknown];
+  return [known[0], unknown[0], ...known.slice(1), ...unknown.slice(1)];
 }
 
 // ---------------------------------------------------------------- main API
@@ -728,14 +759,20 @@ function shapePlaces(elements, { lat, lon, mode, now = new Date(), spiritsOnly =
  *   (specialist shops); elsewhere the same query, filtered client-side. Radius
  *   expansion continues until an open spirits seller is found.
  * @param {number} [opts.deadlineMs=DEADLINE_MS] overall time budget; on expiry the
- *   friendly "Couldn't reach the map data server" error is thrown.
+ *   friendly "Couldn't reach the map data server" error is thrown (unless hours-unknown
+ *   places were already found: those are returned).
+ * @param {boolean} [opts.includeUnknown=true] also return places whose opening hours are
+ *   unknown (no or unparseable opening_hours; Overture extras), ranked after the known-open
+ *   ones (see rankPlaces). They never stop radius expansion: the search widens until a
+ *   known-open place is found, and returns hours-unknown places alone only when no radius
+ *   has a known-open one. Places whose hours say closed are always excluded.
  * Data comes from the static tiles (TILES.md) when available, else Overpass.
  * @returns {Promise<{places: object[], radiusUsed: number, country: 'NL'|'UK'|null,
  *   source?: 'tiles'|'overpass', dataDate?: string|null}>} dataDate = tiles' meta.generated
  *   (source and dataDate are absent on the cannabis short-circuit).
  */
 export async function findOpenPlaces({
-  lat, lon, mode, now = new Date(), signal, includeUnknown = false, spiritsOnly = false,
+  lat, lon, mode, now = new Date(), signal, includeUnknown = true, spiritsOnly = false,
   deadlineMs = DEADLINE_MS,
 } = {}) {
   if (!MODES[mode]) throw new Error(`Unknown mode: ${mode}`);
@@ -757,6 +794,9 @@ export async function findOpenPlaces({
   const onAbort = () => ctrl.abort();
   if (signal) signal.addEventListener('abort', onAbort, { once: true });
   const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, deadlineMs);
+  // Latest radius step that found only hours-unknown places: the answer if no radius has a
+  // known-open place (or the deadline hits while widening the search).
+  let unknownOnly = null;
 
   try {
     // Opening-hours library and tile index load in parallel.
@@ -788,14 +828,13 @@ export async function findOpenPlaces({
       if (!ohLib) await withSignal(libP, ctrl.signal);
       let places = shapePlaces(elements, { lat, lon, mode, now, spiritsOnly, maxDistance: radius * 1.05 }, keepHours);
       if (mode === 'cannabis') places = places.filter((p) => p.country === 'NL');
-      if (places.length) {
-        places.sort((a, b) => a.distance - b.distance || (a.hoursKnown === b.hoursKnown ? 0 : a.hoursKnown ? -1 : 1));
-        return done(places, radius);
-      }
+      if (places.some((p) => p.hoursKnown)) return done(rankPlaces(places), radius);
+      if (places.length) unknownOnly = done(rankPlaces(places), radius);
       radiusUsed = radius;
     }
-    return done([], radiusUsed);
+    return unknownOnly || done([], radiusUsed);
   } catch (err) {
+    if (timedOut && !signal?.aborted && unknownOnly) return unknownOnly;
     if (timedOut && !signal?.aborted) {
       const e = new Error(FRIENDLY_ERROR);
       e.cause = err;

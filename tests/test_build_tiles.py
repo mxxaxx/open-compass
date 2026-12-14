@@ -2,6 +2,7 @@
 Needs `pip install osmium`. If osmium-tool is on PATH, also checks the tags-filter pre-step
 used in .github/workflows/deploy.yml.
 """
+import importlib.util
 import json
 import os
 import shutil
@@ -178,6 +179,198 @@ class BuildTilesTest(unittest.TestCase):
         subprocess.run(['osmium', 'tags-filter', pbf, *FILTER_EXPRS, '-o', filtered], check=True)
         self.assertEqual(build_tiles.main(['--out', self.out, filtered]), 0)
         self.check(*self.load())
+
+    def test_extra_overture_merge(self):
+        extra = os.path.join(self.tmp, 'overture.json')
+        ov = lambda i, lat, lon, **tags: {'type': 'overture', 'id': i, 'lat': lat, 'lon': lon,
+                                          'tags': {**tags, 'source': 'overture'}}
+        els = [
+            # duplicate by name of OSM node 1 ('Slijterij' at 52.3702, 4.8952), ~45 m away
+            ov('ov-dup-name', 52.3706, 4.8952, shop='alcohol', name='Slijterij'),
+            # different name but same kind (liquor) within 25 m -> duplicate
+            ov('ov-dup-near', 52.37030, 4.8952, shop='alcohol', name='Something Else'),
+            # supermarket 15 m from the OSM slijterij: different kind, different name -> kept
+            ov('ov-super', 52.37015, 4.8952, shop='supermarket', name='Albert Heijn'),
+            # new place: kept, unknown tags dropped, postcode dropped in the tile, 5-decimal coords
+            ov('ov-new', 52.0801234, 4.3101234, shop='alcohol', name='Wijnhuis', phone='x',
+               **{'addr:postcode': '1234 AB', 'addr:city': 'Den Haag'}),
+            # same name as ov-new, ~15 m away -> duplicate within the extras
+            ov('ov-new-2', 52.0802, 4.3102, shop='alcohol', name='Wijnhuis'),
+            # bar near OSM nightclub node 13 (52.34, 4.54): other kind, other name -> kept
+            ov('ov-bar', 52.34005, 4.54, amenity='bar', name='Ov Bar'),
+            # pub 20 m from OSM pub node 11 'The Crown' -> duplicate (same kind)
+            ov('ov-pub', 51.52018, -0.11, amenity='pub', name='Crown & Anchor'),
+            # not something the tiles include -> ignored
+            ov('ov-cafe', 52.1, 4.1, amenity='cafe', name='Cafe'),
+            # malformed -> ignored
+            {'type': 'overture', 'id': 'bad'},
+        ]
+        with open(extra, 'w') as f:
+            json.dump({'release': 'x', 'elements': els}, f)
+        missing = os.path.join(self.tmp, 'missing.json')
+        bad = os.path.join(self.tmp, 'bad.json')
+        with open(bad, 'w') as f:
+            f.write('{"elements": 5}')
+        self.assertEqual(build_tiles.main(['--out', self.out, '--extra', extra, '--extra', missing,
+                                           '--extra', bad, self.osm]), 0)
+        meta, tiles = self.load()
+        got = {(e['type'], e['id']): (k, e) for k, lst in tiles.items() for e in lst}
+        added = {('overture', 'ov-new'), ('overture', 'ov-super'), ('overture', 'ov-bar')}
+        self.assertEqual(set(got), EXPECTED | added)
+        self.assertEqual(meta['count'], len(EXPECTED) + len(added))
+        k, e = got[('overture', 'ov-new')]
+        self.assertEqual(k, '208_17')
+        self.assertEqual(e, {'type': 'overture', 'id': 'ov-new', 'lat': 52.08012, 'lon': 4.31012,
+                             'tags': {'name': 'Wijnhuis', 'shop': 'alcohol', 'addr:city': 'Den Haag',
+                                      'source': 'overture'}})
+        # OSM elements come first in a tile and never carry `source`.
+        k1 = got[('node', 1)][0]
+        self.assertEqual(tiles[k1][0]['type'], 'node')
+        self.assertNotIn('source', got[('node', 1)][1]['tags'])
+
+    def test_name_tokens(self):
+        t = build_tiles.name_tokens
+        self.assertEqual(t({'name': 'Gall & Gall | S-Gravenhage | De Stede 11'}), {'gall'})
+        self.assertTrue(t({'name': 'Coffeeshop Dizzy Duck Downtown'}) & t({'name': 'Dizzy Duck'}))
+        self.assertFalse(t({'name': 'Majestic Wine Notting Hill'}) & t({'name': 'Oddbins'}))
+        self.assertTrue(t({'name': 'Cafe De Boemel'}) & t({'name': 'De Boemel'}))
+        self.assertEqual(t({'name': 'Bar'}), {'bar'})  # only stopwords -> keep them
+
+    def test_kind_of(self):
+        k = build_tiles.kind_of
+        self.assertEqual(k({'shop': 'alcohol'}), 'liquor')
+        self.assertEqual(k({'shop': 'wine'}), 'liquor')
+        self.assertEqual(k({'shop': 'supermarket'}), 'grocery')
+        self.assertEqual(k({'amenity': 'coffeeshop'}), 'cannabis')
+        self.assertEqual(k({'amenity': 'pub'}), 'bar')
+        self.assertEqual(k({'amenity': 'biergarten'}), 'bar')
+        self.assertEqual(k({'amenity': 'nightclub'}), 'club')
+
+
+class OvertureTest(unittest.TestCase):
+    def row(self, **kw):
+        r = {'id': 'ov1', 'name': 'Slijterij Weber', 'brand': None, 'category': 'liquor_store',
+             'confidence': 0.95, 'status': 'open', 'country': 'NL', 'freeform': 'S.LOHMANPLEIN 39',
+             'locality': "'S-GRAVENHAGE", 'postcode': '2555 AA', 'lat': 52.0612345678, 'lon': 4.2512345678,
+             'datasets': ['meta', 'Overture']}
+        r.update(kw)
+        return r
+
+    def test_alcohol(self):
+        import build_overture
+        e = build_overture.to_element(self.row())
+        self.assertEqual(e, {'type': 'overture', 'id': 'ov1', 'lat': 52.061235, 'lon': 4.251235, 'tags': {
+            'shop': 'alcohol', 'name': 'Slijterij Weber', 'addr:street': 'S.Lohmanplein',
+            'addr:housenumber': '39', 'addr:postcode': '2555 AA', 'addr:city': "'S-Gravenhage",
+            'source': 'overture'}})
+        self.assertTrue(build_tiles.included(e['tags']))
+
+    def test_all_modes(self):
+        import build_overture
+        te = build_overture.to_element
+
+        def kv(**kw):
+            e = te(self.row(**kw))
+            if e is None:
+                return None
+            self.assertTrue(build_tiles.included(e['tags']), kw)
+            return next((k, v) for k, v in e['tags'].items() if k in ('shop', 'amenity'))
+
+        # alcohol
+        self.assertEqual(kv(category='beer_wine_spirits_store', name='Drankenhandel X'), ('shop', 'alcohol'))
+        self.assertEqual(kv(category='grocery_store', name='Albert Heijn', brand='Albert Heijn'), ('shop', 'supermarket'))
+        self.assertEqual(kv(category='grocery_store', name='Tesco Express', country='GB'), ('shop', 'supermarket'))
+        self.assertEqual(kv(category='convenience_store', name="Sainsbury's Local", country='GB'), ('shop', 'convenience'))
+        self.assertEqual(kv(category='convenience_store', name="Lord's Food & Wine", country='GB'), ('shop', 'convenience'))
+        self.assertEqual(kv(category='grocery_store', name='Supermarkt & Slijterij Tina'), ('shop', 'alcohol'))
+        self.assertIsNone(kv(category='grocery_store', name='Toko Oriental'))  # unknown grocer: may not sell alcohol
+        self.assertIsNone(kv(category='grocery_store', name='Dirk-Jan Kaasspecialist'))  # not the Dirk chain
+        # cannabis
+        self.assertEqual(kv(category='coffee_shop', name='Coffeeshop Fly'), ('amenity', 'coffeeshop'))
+        self.assertIsNone(kv(category='coffee_shop', name='Starbucks'))
+        # bar
+        self.assertEqual(kv(category='cocktail_bar', name='Ov Bar', country='GB'), ('amenity', 'bar'))
+        self.assertEqual(kv(category='pub', name='The Crown', country='GB'), ('amenity', 'pub'))
+        self.assertEqual(kv(category='gastropub', name='Gastropub X'), ('amenity', 'pub'))
+        self.assertEqual(kv(category='beer_garden', name='Biergarten'), ('amenity', 'biergarten'))
+        self.assertIsNone(kv(category='hookah_bar', name='Shisha'))
+        # club
+        self.assertEqual(kv(category='dance_club', name='Club Seven'), ('amenity', 'nightclub'))
+        self.assertEqual(kv(category='nightlife_venue', name='Fabric', country='GB'), ('amenity', 'nightclub'))
+        self.assertEqual(kv(category='nightlife_venue', name='Flash Bar', country='GB'), ('amenity', 'bar'))
+        self.assertIsNone(kv(category='dance_club', name='Mayfair clubs London Guestlist', country='GB'))
+        self.assertIsNone(kv(category='dance_club', name='Exilio - Queer Latin Party', country='GB'))
+
+    def test_filters(self):
+        import build_overture
+        te = build_overture.to_element
+        self.assertIsNone(te(self.row(confidence=0.5)))
+        self.assertIsNone(te(self.row(datasets=['BrightQuery', 'Overture'])))  # registry only
+        self.assertIsNone(te(self.row(name='Bier-land.nl')))  # web shop
+        self.assertIsNone(te(self.row(status='permanently_closed')))
+        self.assertIsNone(te(self.row(category='hardware_store')))
+        self.assertIsNone(te(self.row(country='BE')))
+        self.assertIsNone(te(self.row(category='pub', country='BE')))
+        self.assertEqual(te(self.row(country='GB'))['tags']['shop'], 'alcohol')
+        # cannabis: NL only, must be named "...coffeeshop..." (registry-only source is fine then)
+        cs = te(self.row(category='cannabis_dispensary', name='Coffeeshop Nebula', confidence=0.5,
+                         datasets=['BrightQuery', 'Overture']))
+        self.assertEqual(cs['tags']['amenity'], 'coffeeshop')
+        self.assertIsNone(te(self.row(category='cannabis_dispensary', name='BlueWhite Studio', confidence=0.99)))
+        self.assertEqual(te(self.row(name='Gall & Gall | S-Gravenhage | De Stede 11'))['tags']['name'], 'Gall & Gall')
+        self.assertIsNone(te(self.row(category='cannabis_dispensary', name='Coffeeshop X', country='GB')))
+        self.assertIsNone(te(self.row(category='cannabis_dispensary', name='CBD Coffeeshop', confidence=0.9)))
+        # registry rows named after their address use the brand, or are dropped without one
+        named = te(self.row(name="ELANDSTRAAT 'S-GRAVENHAGE", brand='Gall & Gall', freeform='ELANDSTRAAT'))
+        self.assertEqual(named['tags']['name'], 'Gall & Gall')
+        self.assertIsNone(te(self.row(name="ELANDSTRAAT 'S-GRAVENHAGE", freeform='ELANDSTRAAT')))
+
+    def test_categories_cover_all_modes(self):
+        import build_overture
+        cats = set(build_overture.ALL_CATEGORIES)
+        for c in ('liquor_store', 'beer_wine_spirits_store', 'grocery_store', 'convenience_store',
+                  'cannabis_dispensary', 'bar', 'pub', 'beer_garden', 'dance_club'):
+            self.assertIn(c, cats)
+        self.assertIn("taxonomy.primary IN ({cats})", build_overture.QUERY)
+
+    def test_split_street(self):
+        import build_overture
+        self.assertEqual(build_overture.split_street('Marnixstraat 59'), ('Marnixstraat', '59'))
+        self.assertEqual(build_overture.split_street('Herenstraat 8C'), ('Herenstraat', '8C'))
+        self.assertEqual(build_overture.split_street('Bosschestraat, 63'), ('Bosschestraat', '63'))
+        self.assertEqual(build_overture.split_street('12 High Street'), ('High Street', '12'))
+        self.assertEqual(build_overture.split_street('264 Earls Ct. Rd.'), ('Earls Ct. Rd.', '264'))
+        self.assertEqual(build_overture.split_street('Unit 3, The Arcade'), ('Unit 3, The Arcade', None))
+
+    @unittest.skipUnless(importlib.util.find_spec('duckdb') and importlib.util.find_spec('pyarrow'),
+                         'duckdb / pyarrow not installed')
+    def test_query_on_local_parquet(self):
+        # Same column layout as Overture Places parquet (only the columns QUERY reads).
+        import duckdb
+        import build_overture
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        path = os.path.join(tmp, 'p.parquet')
+        duckdb.sql(f"""COPY (SELECT * FROM (VALUES
+            ('a', {{'primary': 'Gall & Gall'}}, {{'names': {{'primary': 'Gall & Gall'}}}},
+             {{'primary': 'liquor_store', 'hierarchy': ['shopping']}}, 0.9, 'open',
+             [{{'country': 'NL', 'freeform': 'Elandstraat 160', 'locality': 'Den Haag', 'postcode': '2513 GV'}}],
+             {{'xmin': 4.29, 'xmax': 4.29, 'ymin': 52.08, 'ymax': 52.08}}, [{{'dataset': 'meta'}}]),
+            ('b', {{'primary': 'The Crown'}}, NULL, {{'primary': 'pub', 'hierarchy': ['food_and_drink']}}, 0.9, 'open',
+             [{{'country': 'GB', 'freeform': '1 High St', 'locality': 'London', 'postcode': NULL}}],
+             {{'xmin': -0.1, 'xmax': -0.1, 'ymin': 51.5, 'ymax': 51.5}}, [{{'dataset': 'Foursquare'}}]),
+            ('c', {{'primary': 'Bakker'}}, NULL, {{'primary': 'bakery', 'hierarchy': ['food']}}, 0.9, 'open',
+             [{{'country': 'NL', 'freeform': NULL, 'locality': NULL, 'postcode': NULL}}],
+             {{'xmin': 4.3, 'xmax': 4.3, 'ymin': 52.1, 'ymax': 52.1}}, [{{'dataset': 'meta'}}])
+            ) t(id, names, brand, taxonomy, confidence, operating_status, addresses, bbox, sources))
+            TO '{path}' (FORMAT parquet)""")
+        out = os.path.join(tmp, 'o.json')
+        self.assertEqual(build_overture.main(['--out', out, '--parquet', path]), 0)
+        with open(out) as f:
+            els = json.load(f)['elements']
+        self.assertEqual(sorted((e['id'], e['tags'].get('shop') or e['tags'].get('amenity')) for e in els),
+                         [('a', 'alcohol'), ('b', 'pub')])
+
 
 
 if __name__ == '__main__':

@@ -6,7 +6,7 @@ import { haversine, bearing, formatDistance, pointInPolygon } from '../geo.js';
 import {
   MODES, countryOf, ukStateOf, buildQuery, evaluateHours, findOpenPlaces, clearCache, RADII, sellsSpirits,
   nearNL, resetEndpoints, queryVariant, OVERPASS_ENDPOINTS, matchesQuery, tileKeysFor,
-  loadHoursLib, hoursLibReady, hoursKey, clearHoursMemo, toPlaces, prefetch,
+  loadHoursLib, hoursLibReady, hoursKey, clearHoursMemo, toPlaces, prefetch, rankPlaces,
 } from '../data.js';
 
 // The opening_hours library is loaded lazily; findOpenPlaces awaits it, direct evaluateHours() callers must too.
@@ -243,7 +243,7 @@ await test('evaluateHours: ranges past midnight (bars / clubs)', () => {
 // ---- findOpenPlaces ----------------------------------------------------------
 await test('alcohol: filters open, excludes alcohol=no/unknown/closed, sorted', async () => {
   reset();
-  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20, includeUnknown: false });
   assert.equal(res.country, 'NL');
   assert.equal(res.radiusUsed, 1500);
   assert.deepEqual(res.places.map((p) => p.name), ['AH Dam', 'Jumbo', 'Wijnhuis']);
@@ -259,12 +259,66 @@ await test('alcohol: filters open, excludes alcohol=no/unknown/closed, sorted', 
   assert.equal(calls.length, 1);
 });
 
-await test('includeUnknown adds unknown-hours places (not alcohol=no)', async () => {
-  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20, includeUnknown: true });
+await test('includeUnknown (default) adds unknown-hours places after known-open ones (not alcohol=no / closed)', async () => {
+  reset();
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
   const names = res.places.map((p) => p.name);
   assert.ok(names.includes('No hours') && names.includes('Broken'));
   assert.ok(!names.includes('Halal shop') && !names.includes('Gall & Gall'));
   assert.equal(res.places.find((p) => p.name === 'No hours').hoursKnown, false);
+  assert.equal(res.radiusUsed, 1500);
+  // Primary target is the nearest known-open place even though unknown ones are closer;
+  // 'Broken' (120 m) is not < 1/3 of AH's 300 m, so it ranks after every known-open place.
+  assert.equal(res.places[0].name, 'AH Dam');
+  assert.deepEqual(names.slice(-1), ['Broken']);
+  assert.deepEqual(res.places.filter((p) => p.hoursKnown).map((p) => p.name), ['AH Dam', 'Jumbo', 'Wijnhuis']);
+  assert.equal(calls.length, 1);
+});
+
+await test('rankPlaces: known-open first; only a much closer (<1/3 and <300 m) unknown moves up to 2nd', () => {
+  const P = (name, distance, hoursKnown = true) => ({ name, distance, hoursKnown });
+  const names = (ps) => rankPlaces(ps).map((p) => p.name);
+  // No unknown close enough: known by distance, then unknown by distance.
+  assert.deepEqual(names([P('u1', 50, false), P('k2', 400), P('k1', 60), P('u2', 30, false)]),
+    ['k1', 'k2', 'u2', 'u1']);
+  // u (90 m) < 1/3 of 300 m and < 300 m -> alternative #1, never primary; only one moves up.
+  assert.deepEqual(names([P('k2', 500), P('k1', 300), P('u', 90, false), P('u2', 95, false)]),
+    ['k1', 'u', 'k2', 'u2']);
+  // Much closer but not within 300 m -> stays after the known-open ones.
+  assert.deepEqual(names([P('k1', 3000), P('u', 400, false)]), ['k1', 'u']);
+  // Exactly 1/3 is not "much closer".
+  assert.deepEqual(names([P('k1', 300), P('k2', 310), P('u', 100, false)]), ['k1', 'k2', 'u']);
+  // No known-open place: unknowns by distance.
+  assert.deepEqual(names([P('u2', 200, false), P('u1', 100, false)]), ['u1', 'u2']);
+  assert.deepEqual(rankPlaces([]), []);
+});
+
+await test('unknown-hours places alone do not stop radius expansion; returned if nothing known is open', async () => {
+  reset();
+  const unknownOnly = [
+    { type: 'node', id: 501, ...off(200, 0), tags: { shop: 'alcohol', name: 'Unknown near' } },
+    { type: 'node', id: 502, ...off(0, 8000), tags: { shop: 'alcohol', name: 'Unknown far' } },
+    { type: 'node', id: 503, ...off(0, 1000), tags: { shop: 'alcohol', name: 'Closed', opening_hours: 'Mo-Sa 09:00-12:00' } },
+  ];
+  responder = (q) => unknownOnly.filter((e) => haversine(AMS.lat, AMS.lon, e.lat, e.lon) <= radiusOf(q));
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.deepEqual(calls.map((c) => radiusOf(c.query)), RADII); // searched every radius for a known-open one
+  assert.equal(res.radiusUsed, RADII[RADII.length - 1]);
+  assert.deepEqual(res.places.map((p) => p.name), ['Unknown near', 'Unknown far']); // closed stays excluded
+  assert.ok(res.places.every((p) => p.hoursKnown === false && p.source === 'osm'));
+  // Known-open place at 3 km: expansion stops at 5 km; it is primary even though 'Unknown near' is closer.
+  reset();
+  const withOpen = [...unknownOnly, { type: 'node', id: 504, ...off(0, -3000), tags: { shop: 'alcohol', name: 'Open', opening_hours: '24/7' } }];
+  responder = (q) => withOpen.filter((e) => haversine(AMS.lat, AMS.lon, e.lat, e.lon) <= radiusOf(q));
+  const res2 = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.equal(res2.radiusUsed, 5000);
+  assert.deepEqual(res2.places.map((p) => p.name), ['Open', 'Unknown near']); // 200 m < 1/3 of 3 km and < 300 m
+  // spiritsOnly still applies to unknown-hours places (NL supermarket excluded).
+  reset();
+  responder = () => [{ type: 'node', id: 505, ...off(100, 0), tags: { shop: 'supermarket', name: 'AH no hours' } }];
+  const res3 = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20, spiritsOnly: true });
+  assert.deepEqual(res3.places, []);
+  responder = () => overpassFixture();
 });
 
 await test('cache: same rounded position+radius within TTL -> no refetch', async () => {
@@ -286,7 +340,8 @@ await test('radius expansion until an open place is found', async () => {
   const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: SUN_3AM });
   assert.deepEqual(calls.map((c) => radiusOf(c.query)), [1500, 5000]);
   assert.equal(res.radiusUsed, 5000);
-  assert.deepEqual(res.places.map((p) => p.name), ['Far drinks']);
+  // Unknown-hours 'No hours' (100 m) is much closer than 'Far drinks' (3 km): alternative #1.
+  assert.deepEqual(res.places.map((p) => p.name), ['Far drinks', 'No hours', 'Broken']);
   assert.equal(res.places[0].kind, 'Drinks shop');
   assert.ok(Math.abs(res.places[0].bearing - 90) < 1);
 });
@@ -353,7 +408,7 @@ await test('endpoint fallback on HTTP 429 / network error', async () => {
   let n = 0;
   responder = () => (++n === 1 ? 429 : n === 2 ? new TypeError('network') : overpassFixture());
   const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
-  assert.equal(res.places.length, 3);
+  assert.equal(res.places.length, 5); // 3 open + 2 hours unknown
   assert.deepEqual(calls.map((c) => c.url), OVERPASS_ENDPOINTS);
 });
 
@@ -380,7 +435,7 @@ await test('all endpoints cooling -> still tried', async () => {
   calls = [];
   responder = () => overpassFixture();
   const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
-  assert.equal(res.places.length, 3);
+  assert.equal(res.places.length, 5); // 3 open + 2 hours unknown
   assert.equal(calls.length, 1);
 });
 
@@ -390,7 +445,7 @@ await test('runtime-error remark -> next endpoint, not cached', async () => {
     ? { elements: overpassFixture().slice(0, 1), remark: 'runtime error: Query timed out in "query" at line 3 after 26 seconds.' }
     : overpassFixture());
   const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
-  assert.equal(res.places.length, 3);
+  assert.equal(res.places.length, 5); // 3 open + 2 hours unknown
   assert.equal(calls.length, 2);
   reset();
   responder = () => ({ elements: [], remark: 'runtime error: out of memory' });
@@ -629,7 +684,7 @@ await test('tiles: used first, Overpass not called; same places as Overpass path
   assert.equal(res.dataDate, GENERATED);
   assert.equal(res.radiusUsed, 1500);
   assert.equal(res.country, 'NL');
-  assert.deepEqual(res.places.map((p) => p.name), ['AH Dam', 'Jumbo', 'Wijnhuis']);
+  assert.deepEqual(res.places.filter((p) => p.hoursKnown).map((p) => p.name), ['AH Dam', 'Jumbo', 'Wijnhuis']);
   assert.ok(tileCalls.includes('meta.json') && tileCalls.includes('209_19.json'));
   // Same data via Overpass gives the same places.
   reset();
@@ -758,7 +813,7 @@ await test('tiles: meta 404 / bad meta / bad JSON -> Overpass fallback', async (
     const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
     assert.equal(res.source, 'overpass', String(bad));
     assert.equal(res.dataDate, null);
-    assert.equal(res.places.length, 3);
+    assert.equal(res.places.length, 5); // 3 open + 2 hours unknown
     assert.equal(calls.length, 1);
     assert.deepEqual(tileCalls, ['meta.json']);
   }
@@ -771,7 +826,7 @@ await test('tiles: tile 500 -> Overpass fallback; failed tile is retried later',
   tileServer = (name) => (name === '209_19.json' ? 500 : ok(name));
   const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
   assert.equal(res.source, 'overpass');
-  assert.equal(res.places.length, 3);
+  assert.equal(res.places.length, 5); // 3 open + 2 hours unknown
   assert.equal(calls.length, 1);
   // Tile comes back: failure was not memoised; meta was.
   tileServer = ok;
@@ -788,7 +843,7 @@ await test('tiles: memoised across radius steps and repeated calls', async () =>
   tileServer = serveTiles(overpassFixture());
   const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: SUN_3AM });
   assert.equal(res.radiusUsed, 5000);
-  assert.deepEqual(res.places.map((p) => p.name), ['Far drinks']);
+  assert.deepEqual(res.places.map((p) => p.name), ['Far drinks', 'No hours', 'Broken']);
   await findOpenPlaces({ ...AMS, mode: 'alcohol', now: SUN_3AM });
   await findOpenPlaces({ ...AMS, mode: 'cannabis', now: SUN_3AM });
   const counts = {};
@@ -958,6 +1013,34 @@ await test('bar / club modes (Overpass) in the UK; alcohol mode ignores bars', a
   const shops = await findOpenPlaces({ ...LDN, mode: 'alcohol', now: SAT_02 });
   assert.deepEqual(shops.places.map((p) => p.name), ['Slijterij']);
   responder = () => overpassFixture();
+});
+
+await test('tiles: extra (Overture) places are hours-unknown, source overture, in all four modes', async () => {
+  const ov = (id, dN, tags) => ({ type: 'overture', id, ...off(dN, 0), tags: { ...tags, source: 'overture' } });
+  const els = [
+    ov('08f1', 100, { shop: 'alcohol', name: 'Ov Slijterij' }),
+    ov('08f2', 110, { amenity: 'coffeeshop', name: 'Coffeeshop Ov' }),
+    ov('08f3', 120, { amenity: 'pub', name: 'Ov Pub' }),
+    ov('08f4', 130, { amenity: 'nightclub', name: 'Ov Club' }),
+    { type: 'node', id: 9101, ...off(150, 0), tags: { shop: 'alcohol', name: 'OSM 24h', opening_hours: '24/7', source: 'survey' } },
+  ];
+  const places = toPlaces(els, { ...AMS, mode: 'alcohol', now: WED_20 });
+  const p = places.find((x) => x.id === 'overture/08f1');
+  assert.equal(p.source, 'overture');
+  assert.equal(p.hoursKnown, false);
+  assert.equal(p.open, false);
+  assert.equal(places.find((x) => x.id === 'node/9101').source, 'osm'); // OSM source=* tag is not the data source
+  for (const [mode, id] of [['cannabis', '08f2'], ['bar', '08f3'], ['club', '08f4']]) {
+    const got = toPlaces(els, { ...AMS, mode, now: WED_20 }).map((x) => x.id);
+    assert.deepEqual(got, [`overture/${id}`], mode);
+  }
+  // Via tiles + findOpenPlaces: OSM 24h (150 m) is primary; Overture place at 100 m is not < 1/3 of it.
+  reset();
+  tileServer = serveTiles(els);
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.deepEqual(res.places.map((x) => x.id), ['node/9101', 'overture/08f1']);
+  const ex = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20, includeUnknown: false });
+  assert.deepEqual(ex.places.map((x) => x.id), ['node/9101']);
 });
 
 await test('MODES exported', () => {

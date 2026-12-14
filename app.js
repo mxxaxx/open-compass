@@ -1,5 +1,5 @@
 // Open Compass — UI controller.
-import { findOpenPlaces, countryOf, nearNL, prefetch, MODES } from './data.js';
+import { findOpenPlaces, countryOf, nearNL, prefetch, MODES, rankPlaces } from './data.js';
 import { haversine, bearing, formatDistance } from './geo.js';
 import { createCompass, norm } from './compass.js';
 
@@ -264,7 +264,8 @@ function announce(t, force = false) {
   if (!force && !changed && !(moved && now - a.at >= ANNOUNCE_MIN_MS)) return;
   S.announced = { id: t.id, dist: t.distance, at: now };
   const name = t.name || t.kind || 'Unnamed place';
-  els.sr.textContent = `${name}, ${formatDistance(t.distance)} ${directionPhrase(t.bearing)}. ${openLabel(t).text}.`;
+  const hours = t.hoursKnown ? openLabel(t).text : 'Opening hours unknown';
+  els.sr.textContent = `${name}, ${formatDistance(t.distance)} ${directionPhrase(t.bearing)}. ${hours}.`;
 }
 
 // ---------------------------------------------------------------- formatting
@@ -306,7 +307,8 @@ function recomputePlaces() {
     p.distance = haversine(S.pos.lat, S.pos.lon, p.lat, p.lon);
     p.bearing = bearing(S.pos.lat, S.pos.lon, p.lat, p.lon);
   }
-  S.places.sort((a, b) => a.distance - b.distance);
+  // Known-open places first, hours-unknown ones after (data.js rankPlaces); in place, so `aimed` still matches.
+  S.places.splice(0, S.places.length, ...rankPlaces(S.places));
 }
 
 function target() {

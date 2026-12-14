@@ -28,8 +28,9 @@ On desktop it still works; the arrow points relative to north because there is n
 
 ## Data & caveats
 
-- Shop locations and opening hours come from [OpenStreetMap](https://www.openstreetmap.org/copyright) (© OpenStreetMap contributors) via the Overpass API.
-- Opening hours are community-maintained and may be missing, out of date, or wrong (holidays, special closures). Places without parseable hours are hidden. Always double-check before you walk across town.
+- Shop locations and opening hours come from [OpenStreetMap](https://www.openstreetmap.org/copyright) (© OpenStreetMap contributors), from prebuilt tiles or via the Overpass API.
+- Some places © [Overture Maps Foundation](https://overturemaps.org) (CDLA-Permissive-2.0; includes Foursquare OS Places, Apache-2.0): extra locations only, never opening hours (`scripts/build_overture.py`, notice in `tiles/NOTICE-overture.txt`).
+- Opening hours are community-maintained and may be missing, out of date, or wrong (holidays, special closures). Places whose hours are missing or unparseable are shown as **Hours unknown**, after the places known to be open (an unknown-hours place much closer than the nearest open one can show up as an alternative). Always double-check before you walk across town.
 - Your location is only used in your browser to query OpenStreetMap; nothing is stored on a server.
 - 18+ only. Please drink and consume responsibly and follow local laws.
 
