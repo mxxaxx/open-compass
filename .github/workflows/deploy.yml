@@ -7,6 +7,8 @@ name: deploy
 on:
   push:
     branches: [main]
+    # Changes that can't affect the deployed site don't need a full tile rebuild.
+    paths-ignore: ['**.md', 'tests/**', '.github/workflows/test.yml', '.github/workflows/quick-tiles.yml']
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
@@ -14,6 +16,8 @@ on:
 permissions:
   contents: read
 
+# Runs are serialised (never cancelled mid-way, so the OSM cache save and the Pages deploy can't be cut
+# off); GitHub keeps only the newest pending run, so superseded queued runs are dropped automatically.
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -31,13 +35,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: scripts/requirements.txt
 
       - name: Install osmium
         id: install
         continue-on-error: true
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q osmium-tool
+          sudo apt-get install -y -q --no-install-recommends osmium-tool
           pip install -r scripts/requirements.txt
 
       - name: Paths
@@ -66,6 +72,7 @@ jobs:
           mkdir -p "$OSM_DIR"
           rm -f "$OSM_DIR"/*.part
           changed=false
+          stamp=""
           for r in netherlands united-kingdom; do
             f="$OSM_DIR/$r.osm.pbf"
             if [ -s "$f" ]; then
@@ -91,10 +98,15 @@ jobs:
               changed=true
             fi
             osmium fileinfo -g header.option.osmosis_replication_timestamp "$f"
+            seq=$(osmium fileinfo -g header.option.osmosis_replication_sequence_number "$f" || true)
+            stamp="$stamp-${seq:-none}"
           done
           ls -la "$OSM_DIR"
           df -h "$RUNNER_TEMP"
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          # Identifies the exact extract data (replication sequence per region) for the filtered-extract cache.
+          case "$stamp" in *none*) stamp="" ;; esac
+          echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
 
       - name: Save OSM extracts
         id: save
@@ -113,23 +125,51 @@ jobs:
           OLD_KEY: ${{ steps.cache.outputs.cache-matched-key }}
         run: gh cache delete "$OLD_KEY" --repo "$GITHUB_REPOSITORY"
 
+      # Filtering the ~3.4 GB extracts is the slowest step. Its small output is cached per extract version
+      # (replication sequence numbers) and filter expressions (this file's hash), so further runs on the
+      # same OSM data (e.g. pushes to main during the day) skip it.
+      - name: Restore filtered extracts
+        id: filtered-cache
+        if: steps.download.outcome == 'success' && steps.download.outputs.stamp != ''
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/filtered
+          key: filtered-${{ hashFiles('.github/workflows/deploy.yml') }}${{ steps.download.outputs.stamp }}
+
       - name: Filter extracts
         id: filter
-        if: steps.install.outcome == 'success' && steps.download.outcome == 'success'
+        if: >-
+          steps.install.outcome == 'success' && steps.download.outcome == 'success'
+          && steps.filtered-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         run: |
           mkdir -p "$RUNNER_TEMP/filtered"
+          # The two regions are independent: filter them in parallel.
+          pids=()
           for r in netherlands united-kingdom; do
             osmium tags-filter "$OSM_DIR/$r.osm.pbf" \
               'nwr/shop=alcohol,wine,beverages,supermarket,convenience,cannabis,newsagent,kiosk,deli' \
               'nwr/amenity=coffeeshop,bar,pub,biergarten,nightclub' 'nwr/cannabis' 'nwr/cannabis:recreational' 'nwr/drink:spirits' \
-              --overwrite -o "$RUNNER_TEMP/filtered/$r.osm.pbf"
+              --overwrite -o "$RUNNER_TEMP/filtered/$r.osm.pbf" &
+            pids+=($!)
           done
+          rc=0
+          for p in "${pids[@]}"; do wait "$p" || rc=1; done
           ls -la "$RUNNER_TEMP/filtered"
+          exit $rc
+
+      - name: Save filtered extracts
+        if: steps.filter.outcome == 'success' && steps.download.outputs.stamp != ''
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/filtered
+          key: filtered-${{ hashFiles('.github/workflows/deploy.yml') }}${{ steps.download.outputs.stamp }}
 
       - name: Build tiles
         id: tiles
-        if: steps.filter.outcome == 'success'
+        if: steps.filter.outcome == 'success' || steps.filtered-cache.outputs.cache-hit == 'true'
         continue-on-error: true
         run: |
           python scripts/build_tiles.py --out "$TILES_DIR" \

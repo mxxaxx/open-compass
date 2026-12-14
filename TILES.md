@@ -16,6 +16,8 @@ GitHub Pages. The app reads tiles first; Overpass is only a fallback.
   https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf (Great Britain + Northern Ireland).
   PBFs persist in actions/cache across days and are updated with Geofabrik daily diffs via `pyosmium-up-to-date`
   (~10-30 MB/day); a full download happens only when nothing is cached or the update fails.
+  The `osmium tags-filter` output is cached per extract version (replication sequence numbers), so later runs
+  on the same OSM data skip the filter step; doc/test-only pushes don't trigger a rebuild at all.
 
 ## Tile layout (under the site root, relative paths)
 - `tiles/meta.json`:

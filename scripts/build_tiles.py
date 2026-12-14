@@ -17,6 +17,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
 import osmium
+import osmium.filter
 
 TILE_SIZE = 0.25
 
@@ -71,59 +72,41 @@ def tags_dict(osm_tags):
     return {t.k: t.v for t in osm_tags}
 
 
-class RelationScanner(osmium.SimpleHandler):
-    """Pass 1: find candidate multipolygon relations and the ways they reference."""
+# Every inclusion rule needs one of these keys (see included()), so objects without any of them
+# are dropped by libosmium's C++ filters before they ever reach Python.
+CANDIDATE_KEYS = ('shop', 'amenity', 'cannabis', 'cannabis:recreational')
 
-    def __init__(self):
-        super().__init__()
-        self.relations = {}  # id -> (tags, [way ids], [node ids])
-        self.needed_ways = set()
 
-    def relation(self, r):
-        if r.tags.get('type') != 'multipolygon':
-            return
+def scan_relations(path):
+    """Pass 1 (relations only): candidate multipolygons -> {id: (tags, [way ids], [node ids])}."""
+    fp = (osmium.FileProcessor(path, osmium.osm.RELATION)
+          .with_filter(osmium.filter.TagFilter(('type', 'multipolygon')))
+          .with_filter(osmium.filter.KeyFilter(*CANDIDATE_KEYS)))
+    relations = {}
+    for r in fp:
         tags = tags_dict(r.tags)
         if not included(tags):
-            return
-        ways = [m.ref for m in r.members if m.type == 'w']
-        nodes = [m.ref for m in r.members if m.type == 'n']
-        self.relations[r.id] = (tags, ways, nodes)
-        self.needed_ways.update(ways)
+            continue
+        ways = []
+        nodes = []
+        for m in r.members:
+            if m.type == 'w':
+                ways.append(m.ref)
+            elif m.type == 'n':
+                nodes.append(m.ref)
+        relations[r.id] = (tags, ways, nodes)
+    return relations
 
 
-class Collector(osmium.SimpleHandler):
-    """Pass 2 (with node locations): collect nodes, ways and member-way bboxes."""
+class WayGeometry:
+    """Pass 2 helper: bboxes of relation member ways and missing-location count."""
 
-    def __init__(self, needed_ways, needed_nodes, out):
-        super().__init__()
+    def __init__(self, needed_ways):
         self.needed_ways = needed_ways
-        self.needed_nodes = needed_nodes
-        self.out = out  # dict (type, id) -> element
         self.way_bbox = {}  # way id -> (minlat, minlon, maxlat, maxlon)
-        self.node_loc = {}  # node id -> (lat, lon) for relation node members
         self.bad_locations = 0
 
-    def node(self, n):
-        if n.id in self.needed_nodes and n.location.valid():
-            self.node_loc[n.id] = (n.location.lat, n.location.lon)
-        if not n.tags:
-            return
-        tags = tags_dict(n.tags)
-        if not included(tags) or not n.location.valid():
-            return
-        lat, lon = round(n.location.lat, 6), round(n.location.lon, 6)
-        self.out[('node', n.id)] = {
-            'type': 'node', 'id': n.id, 'lat': lat, 'lon': lon, 'tags': keep_tags(tags),
-        }
-
-    def way(self, w):
-        want_center = False
-        tags = None
-        if w.tags:
-            tags = tags_dict(w.tags)
-            want_center = included(tags)
-        if not want_center and w.id not in self.needed_ways:
-            return
+    def points(self, w):
         pts = []
         for nd in w.nodes:
             loc = nd.location
@@ -131,12 +114,60 @@ class Collector(osmium.SimpleHandler):
                 pts.append((nd.ref, loc.lat, loc.lon))
             else:
                 self.bad_locations += 1
-        if not pts:
-            return
+        return pts
+
+    def add_bbox(self, wid, pts):
+        lats = [p[1] for p in pts]
+        lons = [p[2] for p in pts]
+        self.way_bbox[wid] = (min(lats), min(lons), max(lats), max(lons))
+
+
+class MemberWayHandler(osmium.SimpleHandler):
+    """Receives the ways the key filter dropped; only relation member ways matter there."""
+
+    def __init__(self, geom):
+        super().__init__()
+        self.geom = geom
+        self.needed_ways = geom.needed_ways
+
+    def way(self, w):
         if w.id in self.needed_ways:
-            lats = [p[1] for p in pts]
-            lons = [p[2] for p in pts]
-            self.way_bbox[w.id] = (min(lats), min(lons), max(lats), max(lons))
+            pts = self.geom.points(w)
+            if pts:
+                self.geom.add_bbox(w.id, pts)
+
+
+def collect(path, index, needed_ways, out):
+    """Pass 2 (with node locations): collect nodes and ways, and member-way bboxes."""
+    geom = WayGeometry(needed_ways)
+    fp = (osmium.FileProcessor(path, osmium.osm.NODE | osmium.osm.WAY)
+          .with_locations(index)
+          .with_filter(osmium.filter.KeyFilter(*CANDIDATE_KEYS)))
+    if needed_ways:
+        fp.handler_for_filtered(MemberWayHandler(geom))
+    for o in fp:
+        if o.is_node():
+            loc = o.location
+            if not loc.valid():
+                continue
+            tags = tags_dict(o.tags)
+            if not included(tags):
+                continue
+            out[('node', o.id)] = {
+                'type': 'node', 'id': o.id, 'lat': round(loc.lat, 6), 'lon': round(loc.lon, 6),
+                'tags': keep_tags(tags),
+            }
+            continue
+        tags = tags_dict(o.tags)
+        want_center = included(tags)
+        is_member = o.id in needed_ways
+        if not want_center and not is_member:
+            continue
+        pts = geom.points(o)
+        if not pts:
+            continue
+        if is_member:
+            geom.add_bbox(o.id, pts)
         if want_center:
             # Centroid of the distinct node locations (closed ways repeat the first node).
             seen = {}
@@ -144,25 +175,34 @@ class Collector(osmium.SimpleHandler):
                 seen[ref] = (lat, lon)
             lat = sum(p[0] for p in seen.values()) / len(seen)
             lon = sum(p[1] for p in seen.values()) / len(seen)
-            self.out[('way', w.id)] = {
-                'type': 'way', 'id': w.id,
+            out[('way', o.id)] = {
+                'type': 'way', 'id': o.id,
                 'center': {'lat': round(lat, 6), 'lon': round(lon, 6)},
                 'tags': keep_tags(tags),
             }
+    return geom, fp.node_location_storage
 
 
 def process_file(path, out, index):
-    scanner = RelationScanner()
-    scanner.apply_file(path)
-    needed_nodes = set()
-    for _tags, _ways, nodes in scanner.relations.values():
-        needed_nodes.update(nodes)
-    coll = Collector(scanner.needed_ways, needed_nodes, out)
-    coll.apply_file(path, locations=True, idx=index)
+    relations = scan_relations(path)
+    needed_ways = set()
+    for _tags, ways, _nodes in relations.values():
+        needed_ways.update(ways)
+    geom, store = collect(path, index, needed_ways, out)
+    node_loc = {}  # relation node members, looked up in the location index
+    for _tags, _ways, nodes in relations.values():
+        for n in nodes:
+            if n not in node_loc:
+                try:
+                    loc = store.get(n)
+                except (KeyError, ValueError):
+                    continue
+                if loc.valid():
+                    node_loc[n] = (loc.lat, loc.lon)
     missing_rel = 0
-    for rid, (tags, ways, nodes) in scanner.relations.items():
-        boxes = [coll.way_bbox[w] for w in ways if w in coll.way_bbox]
-        boxes += [(la, lo, la, lo) for la, lo in (coll.node_loc[n] for n in nodes if n in coll.node_loc)]
+    for rid, (tags, ways, nodes) in relations.items():
+        boxes = [geom.way_bbox[w] for w in ways if w in geom.way_bbox]
+        boxes += [(la, lo, la, lo) for la, lo in (node_loc[n] for n in nodes if n in node_loc)]
         if not boxes:
             missing_rel += 1
             continue
@@ -173,7 +213,7 @@ def process_file(path, out, index):
             'center': {'lat': round(lat, 6), 'lon': round(lon, 6)},
             'tags': keep_tags(tags),
         }
-    return coll.bad_locations, missing_rel
+    return geom.bad_locations, missing_rel
 
 
 def point_of(el):
