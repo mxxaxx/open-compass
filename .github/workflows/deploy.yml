@@ -1,0 +1,130 @@
+name: deploy
+
+# Builds static shop tiles from OpenStreetMap (see TILES.md) and deploys the site to GitHub Pages.
+# Pages source must be set to "GitHub Actions" (Settings -> Pages -> Build and deployment).
+# If anything in the tile pipeline fails, the site still deploys without tiles (the app falls back to Overpass).
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install osmium
+        id: install
+        continue-on-error: true
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q osmium-tool
+          pip install -r scripts/requirements.txt
+
+      - name: Date and paths
+        id: date
+        run: |
+          echo "d=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+          echo "OSM_DIR=$RUNNER_TEMP/osm" >> "$GITHUB_ENV"
+          echo "TILES_DIR=$RUNNER_TEMP/tiles" >> "$GITHUB_ENV"
+
+      - name: Restore OSM extracts
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/osm
+          key: pbf-${{ steps.date.outputs.d }}
+
+      - name: Download Geofabrik extracts
+        id: download
+        continue-on-error: true
+        run: |
+          # Only fetches files missing from today's cache entry; partial downloads never land in the cache.
+          mkdir -p "$OSM_DIR"
+          for r in netherlands united-kingdom; do
+            [ -s "$OSM_DIR/$r.osm.pbf" ] && continue
+            rm -f "$OSM_DIR"/*.part
+            curl -fL --retry 3 --retry-delay 20 -sS -A "open-compass-tiles (GitHub Actions)" -o "$OSM_DIR/$r.osm.pbf.part" \
+              "https://download.geofabrik.de/europe/$r-latest.osm.pbf"
+            mv "$OSM_DIR/$r.osm.pbf.part" "$OSM_DIR/$r.osm.pbf"
+          done
+          ls -la "$OSM_DIR"
+
+      - name: Save OSM extracts
+        if: steps.download.outcome == 'success' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/osm
+          key: pbf-${{ steps.date.outputs.d }}
+
+      - name: Filter extracts
+        id: filter
+        if: steps.install.outcome == 'success' && steps.download.outcome == 'success'
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/filtered"
+          for r in netherlands united-kingdom; do
+            osmium tags-filter "$OSM_DIR/$r.osm.pbf" \
+              'nwr/shop=alcohol,wine,beverages,supermarket,convenience,cannabis,newsagent,kiosk,deli' \
+              'nwr/amenity=coffeeshop' 'nwr/cannabis' 'nwr/cannabis:recreational' 'nwr/drink:spirits' \
+              --overwrite -o "$RUNNER_TEMP/filtered/$r.osm.pbf"
+          done
+          ls -la "$RUNNER_TEMP/filtered"
+
+      - name: Build tiles
+        id: tiles
+        if: steps.filter.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python scripts/build_tiles.py --out "$TILES_DIR" \
+            "$RUNNER_TEMP/filtered/netherlands.osm.pbf" "$RUNNER_TEMP/filtered/united-kingdom.osm.pbf"
+
+      - name: Assemble site
+        run: |
+          rsync -a --delete \
+            --exclude '.git' --exclude '.github' --exclude 'tests' --exclude 'scripts' \
+            --exclude 'node_modules' --exclude '_site' --exclude '*.md' \
+            ./ _site/
+          touch _site/.nojekyll
+          if [ "${{ steps.tiles.outcome }}" = "success" ] && [ -f "$TILES_DIR/meta.json" ]; then
+            rm -rf _site/tiles
+            cp -r "$TILES_DIR" _site/tiles
+            echo "Tiles included: $(ls _site/tiles | wc -l) files, $(du -sh _site/tiles | cut -f1)"
+          else
+            echo "::warning::Tile build failed or skipped; deploying without tiles (app falls back to Overpass)."
+          fi
+          du -sh _site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

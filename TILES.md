@@ -1,0 +1,45 @@
+# Static tile data — shared contract
+
+Why: public Overpass servers are overloaded/unreliable and discourage app backends. A GitHub Action exports all
+relevant NL + UK shops from OpenStreetMap once a day into small static JSON tiles, deployed with the site to
+GitHub Pages. The app reads tiles first; Overpass is only a fallback.
+
+## Deployment
+- `.github/workflows/deploy.yml`: on push to main, daily cron (03:17 UTC), workflow_dispatch.
+  Job 1 builds tiles (Geofabrik extracts → osmium/pyosmium → `tiles/`), assembles `_site/` = repo files
+  (exclude `.github/`, `tests/`, `scripts/`, `*.md` except none needed, `.git`) + `tiles/`, uploads with
+  `actions/upload-pages-artifact@v3` and deploys with `actions/deploy-pages@v4` (permissions pages:write, id-token:write;
+  environment github-pages; concurrency group "pages"). Pages source will be switched to "GitHub Actions".
+- If tile building fails, the deploy must still go out without tiles (app falls back to Overpass) — or better,
+  fail the tile step only and keep last successful tiles? Keep it simple: tile failure → deploy without tiles.
+- Sources: https://download.geofabrik.de/europe/netherlands-latest.osm.pbf,
+  https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf (Great Britain + Northern Ireland).
+  Cache the PBFs with actions/cache keyed by date to be polite.
+
+## Tile layout (under the site root, relative paths)
+- `tiles/meta.json`:
+  `{ "version": 1, "generated": "<ISO UTC>", "tileSize": 0.25, "count": <elements>, "tiles": ["209_19", ...] }`
+- Tile key: `${Math.floor(lat / 0.25)}_${Math.floor(lon / 0.25)}` (integers, may be negative, e.g. `205_-1`).
+- `tiles/<key>.json`: `{ "elements": [ ... ] }` in Overpass JSON shape so data.js can reuse its code:
+  - node: `{ "type":"node", "id":123, "lat":52.1, "lon":4.3, "tags":{...} }`
+  - way/relation: `{ "type":"way", "id":456, "center":{"lat":..,"lon":..}, "tags":{...} }`
+  - coordinates rounded to 6 decimals; an element goes in the tile containing its (center) point.
+- Tags kept (drop all others): name, brand, shop, amenity, opening_hours, alcohol, drink:spirits, drink:beer,
+  drink:wine, cannabis, cannabis:recreational, cannabis:cbd, addr:street, addr:housenumber, addr:postcode, addr:city.
+- Inclusion (union of every Overpass filter data.js uses, so the client can filter per mode):
+  - shop ∈ {alcohol, wine, beverages, supermarket, convenience} and alcohol != no
+  - shop ∈ {newsagent, kiosk, deli} with any of drink:beer|drink:wine|drink:spirits ∈ {yes, retail}
+  - any shop with drink:spirits ∈ {yes, retail, only}
+  - shop=cannabis; amenity=coffeeshop; cannabis ∈ {yes, retail, only}; cannabis:recreational ∈ {yes, only}
+  - nodes, ways (center = centroid of node locations / bbox center), multipolygon relations (bbox/centroid center).
+- Minified JSON. Expect a few MB total.
+
+## Client (data.js)
+- Fetch `./tiles/meta.json` once per session (5 min memo); if missing/invalid → Overpass path as today.
+- For a search radius R around (lat, lon): compute the lat/lon bbox, load every listed tile intersecting it
+  (in parallel, memoised), keep elements within R (haversine) that match the mode/variant filter
+  (a JS mirror of the Overpass filters), then feed them to the existing toPlaces()/open-hours pipeline.
+- Radius expansion stays 1500 → 5000 → 15000 → 40000 m (tiles are cheap; the 40 km step can use the full set).
+- If tiles say "no open place within 40 km", that's the answer (don't hit Overpass). Only fall back to Overpass when
+  meta.json or a needed tile can't be fetched.
+- Service worker: tiles + meta network-first with cache fallback (already the default for same-origin GET), fine.

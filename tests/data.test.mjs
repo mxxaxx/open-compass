@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { haversine, bearing, formatDistance, pointInPolygon } from '../geo.js';
 import {
   MODES, countryOf, ukStateOf, buildQuery, evaluateHours, findOpenPlaces, clearCache, RADII, sellsSpirits,
-  nearNL, resetEndpoints, queryVariant, OVERPASS_ENDPOINTS,
+  nearNL, resetEndpoints, queryVariant, OVERPASS_ENDPOINTS, matchesQuery, tileKeysFor,
 } from '../data.js';
 
 let passed = 0;
@@ -39,7 +39,23 @@ function overpassFixture() {
 let calls = [];
 let responder = (body) => overpassFixture();
 const HANG = Symbol('hang');
+// Static tiles (GET, no body): served by `tileServer(name)` where name is the path after
+// '/tiles/' (e.g. 'meta.json', '209_19.json'). Default: no tiles deployed (404).
+let tileCalls = [];
+let tileServer = () => 404;
+const fetchTile = async (url) => {
+  const href = String(url);
+  const m = /\/tiles\/([^/?#]+)$/.exec(href);
+  assert.ok(m, `unexpected GET ${href}`);
+  tileCalls.push(m[1]);
+  const r = tileServer(m[1]);
+  if (r instanceof Error) throw r;
+  if (typeof r === 'number') return { ok: false, status: r, json: async () => ({}) };
+  if (r === 'badjson') return { ok: true, status: 200, json: async () => { throw new SyntaxError('bad'); } };
+  return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(r)) };
+};
 globalThis.fetch = async (url, opts) => {
+  if (!opts || opts.body === undefined) return fetchTile(url, opts);
   assert.ok(opts.body instanceof URLSearchParams, 'form-urlencoded body');
   assert.equal(opts.headers, undefined, 'no custom headers');
   const query = opts.body.get('data');
@@ -55,7 +71,7 @@ globalThis.fetch = async (url, opts) => {
   if (r && !Array.isArray(r)) return { ok: true, status: 200, json: async () => ({ version: 0.6, ...r }) };
   return { ok: true, status: 200, json: async () => ({ version: 0.6, elements: r }) };
 };
-const reset = () => { clearCache(); resetEndpoints(); calls = []; };
+const reset = () => { clearCache(); resetEndpoints(); calls = []; tileCalls = []; tileServer = () => 404; };
 const radiusOf = (q) => Number(/around:(\d+)/.exec(q)[1]);
 
 // Wed 2026-12-16 20:00 Amsterdam (CET = UTC+1)
@@ -471,6 +487,265 @@ await test('spiritsOnly ignored in cannabis mode', async () => {
   responder = () => overpassFixture();
   const res = await findOpenPlaces({ ...AMS, mode: 'cannabis', now: WED_20, spiritsOnly: true });
   assert.deepEqual(res.places.map((p) => p.name), ['The Bulldog', 'Coffeeshop Smokey']);
+});
+
+// ---- static tiles ------------------------------------------------------------
+const tkey = (lat, lon) => `${Math.floor(lat / 0.25)}_${Math.floor(lon / 0.25)}`;
+const GENERATED = '2026-12-14T03:40:00Z';
+/** Serve `elements` as tiles: each goes in the tile containing its (center) point. */
+function serveTiles(elements, extraTiles = []) {
+  const byKey = new Map(extraTiles.map((k) => [k, []]));
+  for (const e of elements) {
+    const c = e.center || e;
+    if (!Number.isFinite(c.lat)) continue;
+    const k = tkey(c.lat, c.lon);
+    if (!byKey.has(k)) byKey.set(k, []);
+    byKey.get(k).push(e);
+  }
+  const meta = { version: 1, generated: GENERATED, tileSize: 0.25, count: elements.length, tiles: [...byKey.keys()] };
+  return (name) => {
+    if (name === 'meta.json') return meta;
+    const k = name.replace(/\.json$/, '');
+    return byKey.has(k) ? { elements: byKey.get(k) } : 404;
+  };
+}
+
+// Tiny evaluator for the Overpass tag filters buildQuery emits, to check matchesQuery against.
+function overpassMatches(filter, tags) {
+  for (const [, body] of filter.matchAll(/\[([^\]]*)\]/g)) {
+    let m;
+    if ((m = /^~"(.*)"~"(.*)"$/.exec(body))) {
+      const kr = new RegExp(m[1]); const vr = new RegExp(m[2]);
+      if (!Object.entries(tags).some(([k, v]) => kr.test(k) && vr.test(v))) return false;
+    } else if ((m = /^"([^"]+)"!="(.*)"$/.exec(body))) {
+      if (tags[m[1]] === m[2]) return false;
+    } else if ((m = /^"([^"]+)"="(.*)"$/.exec(body))) {
+      if (tags[m[1]] !== m[2]) return false;
+    } else if ((m = /^"([^"]+)"~"(.*)"$/.exec(body))) {
+      if (!(m[1] in tags) || !new RegExp(m[2]).test(tags[m[1]])) return false;
+    } else if ((m = /^"([^"]+)"$/.exec(body))) {
+      if (!(m[1] in tags)) return false;
+    } else throw new Error(`unparsed filter ${body}`);
+  }
+  return true;
+}
+const queryFilters = (mode, variant) =>
+  [...buildQuery(mode, 52, 5, 1500, { variant }).matchAll(/nwr(.*)\(around:/g)].map((m) => m[1]);
+
+await test('matchesQuery agrees with the Overpass filters for many tag combos', () => {
+  const dims = {
+    shop: [undefined, 'alcohol', 'wine', 'beverages', 'supermarket', 'convenience', 'newsagent', 'kiosk', 'deli', 'cannabis', 'bakery', ''],
+    alcohol: [undefined, 'no', 'yes'],
+    'drink:spirits': [undefined, 'yes', 'retail', 'only', 'no'],
+    'drink:beer': [undefined, 'yes', 'no'],
+    'drink:wine': [undefined, 'retail'],
+    amenity: [undefined, 'coffeeshop', 'cafe', 'fuel'],
+    cannabis: [undefined, 'yes', 'only', 'no'],
+    'cannabis:recreational': [undefined, 'yes', 'only', 'no'],
+  };
+  let combos = [{}];
+  for (const [k, vals] of Object.entries(dims)) {
+    combos = combos.flatMap((t) => vals.map((v) => (v === undefined ? t : { ...t, [k]: v })));
+  }
+  const cases = [['alcohol', 'base'], ['alcohol', 'uk'], ['alcohol', 'nl-spirits'], ['cannabis', 'base']];
+  let positives = 0;
+  for (const [mode, variant] of cases) {
+    const filters = queryFilters(mode, variant);
+    assert.ok(filters.length >= 1);
+    for (const tags of combos) {
+      const want = filters.some((f) => overpassMatches(f, tags));
+      if (want) positives++;
+      assert.equal(matchesQuery(tags, mode, variant), want, `${mode}/${variant} ${JSON.stringify(tags)}`);
+    }
+  }
+  assert.ok(positives > 1000 && combos.length > 50000, `${positives} / ${combos.length}`);
+});
+
+await test('tileKeysFor: bbox keys incl. negative lon (UK west)', () => {
+  assert.equal(tkey(52.3731, 4.8926), '209_19');
+  assert.equal(tkey(52.48, -1.5), '209_-6');
+  assert.equal(tkey(52.48, -1.51), '209_-7');
+  const keys = tileKeysFor(52.48, -1.45, 1500);
+  assert.deepEqual(keys.sort(), ['209_-6']);
+  const wide = tileKeysFor(52.26, 4.8926, 1500);
+  assert.deepEqual(wide.sort(), ['208_19', '209_19']);
+  assert.deepEqual(tileKeysFor(52.26, 4.8926, 1500, 0.25, new Set(['209_19'])), ['209_19']);
+  assert.equal(tileKeysFor(52.37, 4.89, 40000).length, 15); // 3 rows x 5 cols
+});
+
+await test('tiles: used first, Overpass not called; same places as Overpass path', async () => {
+  reset();
+  tileServer = serveTiles(overpassFixture());
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.equal(calls.length, 0);
+  assert.equal(res.source, 'tiles');
+  assert.equal(res.dataDate, GENERATED);
+  assert.equal(res.radiusUsed, 1500);
+  assert.equal(res.country, 'NL');
+  assert.deepEqual(res.places.map((p) => p.name), ['AH Dam', 'Jumbo', 'Wijnhuis']);
+  assert.ok(tileCalls.includes('meta.json') && tileCalls.includes('209_19.json'));
+  // Same data via Overpass gives the same places.
+  reset();
+  responder = () => overpassFixture();
+  const ov = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.equal(ov.source, 'overpass');
+  assert.equal(ov.dataDate, null);
+  assert.deepEqual(ov.places.map((p) => p.id), res.places.map((p) => p.id));
+});
+
+await test('tiles: radius filter across tile borders', async () => {
+  reset();
+  const U = { lat: 52.26, lon: 4.8926 }; // tile 209_19, 1.1 km north of the 208/209 border
+  const near = { type: 'node', id: 601, lat: 52.249, lon: 4.8926, tags: { shop: 'supermarket', name: 'Near south', opening_hours: '24/7' } };
+  const far = { type: 'node', id: 602, lat: 52.244, lon: 4.8926, tags: { shop: 'supermarket', name: 'Far south', opening_hours: '24/7' } };
+  assert.equal(tkey(near.lat, near.lon), '208_19');
+  assert.ok(haversine(U.lat, U.lon, near.lat, near.lon) < 1500);
+  assert.ok(haversine(U.lat, U.lon, far.lat, far.lon) > 1500 * 1.05);
+  tileServer = serveTiles([near, far], ['209_19']);
+  const res = await findOpenPlaces({ ...U, mode: 'alcohol', now: WED_20 });
+  assert.equal(res.source, 'tiles');
+  assert.equal(res.radiusUsed, 1500);
+  assert.deepEqual(res.places.map((p) => p.name), ['Near south']);
+  assert.equal(calls.length, 0);
+});
+
+await test('tiles: UK west (negative lon key) with newsagent drink:* variant', async () => {
+  reset();
+  const U = { lat: 52.48, lon: -1.45 };
+  const els = [
+    { type: 'node', id: 701, lat: 52.481, lon: -1.46, tags: { shop: 'newsagent', 'drink:beer': 'yes', name: 'Corner News', opening_hours: '24/7' } },
+    { type: 'way', id: 702, center: { lat: 52.479, lon: -1.452 }, tags: { shop: 'newsagent', name: 'Papers only', opening_hours: '24/7' } },
+  ];
+  tileServer = serveTiles(els);
+  const res = await findOpenPlaces({ ...U, mode: 'alcohol', now: WED_20 });
+  assert.equal(res.country, 'UK');
+  assert.equal(res.source, 'tiles');
+  assert.deepEqual(res.places.map((p) => p.name), ['Corner News']);
+  assert.ok(tileCalls.includes('209_-6.json'));
+  assert.equal(calls.length, 0);
+});
+
+await test('tiles: spiritsOnly NL expands past supermarkets to a slijterij', async () => {
+  reset();
+  tileServer = serveTiles([
+    { type: 'node', id: 301, ...off(200, 0), tags: { shop: 'supermarket', name: 'AH', opening_hours: '24/7' } },
+    { type: 'node', id: 302, ...off(800, 0), tags: { shop: 'convenience', name: 'Spar', opening_hours: '24/7', 'drink:spirits': 'no' } },
+    { type: 'node', id: 304, ...off(1000, 0), tags: { shop: 'wine', name: 'Wine only', opening_hours: '24/7' } },
+    { type: 'node', id: 303, ...off(0, 4000), tags: { shop: 'alcohol', name: 'Slijterij Oost', opening_hours: '24/7' } },
+  ]);
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20, spiritsOnly: true });
+  assert.equal(res.source, 'tiles');
+  assert.equal(res.radiusUsed, 5000);
+  assert.deepEqual(res.places.map((p) => p.name), ['Slijterij Oost']);
+  const plain = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.deepEqual(plain.places.map((p) => p.name), ['AH', 'Spar', 'Wine only']);
+  assert.equal(calls.length, 0);
+});
+
+await test('tiles: NL petrol station excluded', async () => {
+  reset();
+  tileServer = serveTiles([
+    { type: 'node', id: 801, ...off(100, 0), tags: { shop: 'convenience', amenity: 'fuel', name: 'Shell', opening_hours: '24/7' } },
+    { type: 'node', id: 802, ...off(300, 0), tags: { shop: 'convenience', name: 'Spar', opening_hours: '24/7' } },
+  ]);
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.deepEqual(res.places.map((p) => p.name), ['Spar']);
+});
+
+await test('tiles: cannabis mode', async () => {
+  reset();
+  tileServer = serveTiles([
+    ...overpassFixture(),
+    { type: 'node', id: 402, ...off(200, 0), tags: { shop: 'cannabis', 'cannabis:cbd': 'only', name: 'CBD store', opening_hours: 'Mo-Su 09:00-01:00' } },
+  ]);
+  const res = await findOpenPlaces({ ...AMS, mode: 'cannabis', now: WED_20 });
+  assert.equal(res.source, 'tiles');
+  assert.deepEqual(res.places.map((p) => p.name), ['The Bulldog', 'Coffeeshop Smokey']);
+  assert.equal(calls.length, 0);
+});
+
+await test('tiles: nothing within 40 km is authoritative (no Overpass)', async () => {
+  reset();
+  tileServer = serveTiles([], ['209_19']);
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.deepEqual(res.places, []);
+  assert.equal(res.radiusUsed, 40000);
+  assert.equal(res.source, 'tiles');
+  assert.equal(calls.length, 0);
+});
+
+await test('tiles: meta 404 / bad meta / bad JSON -> Overpass fallback', async () => {
+  for (const bad of [404, 'badjson', { version: 2, tiles: [] }, { version: 1, tileSize: 0.25 }, new TypeError('offline')]) {
+    reset();
+    responder = () => overpassFixture();
+    tileServer = (name) => (name === 'meta.json' ? bad : 500);
+    const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+    assert.equal(res.source, 'overpass', String(bad));
+    assert.equal(res.dataDate, null);
+    assert.equal(res.places.length, 3);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(tileCalls, ['meta.json']);
+  }
+});
+
+await test('tiles: tile 500 -> Overpass fallback; failed tile is retried later', async () => {
+  reset();
+  responder = () => overpassFixture();
+  const ok = serveTiles(overpassFixture());
+  tileServer = (name) => (name === '209_19.json' ? 500 : ok(name));
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.equal(res.source, 'overpass');
+  assert.equal(res.places.length, 3);
+  assert.equal(calls.length, 1);
+  // Tile comes back: failure was not memoised; meta was.
+  tileServer = ok;
+  calls = []; tileCalls = [];
+  const again = await findOpenPlaces({ lat: AMS.lat + 0.01, lon: AMS.lon, mode: 'alcohol', now: WED_20 });
+  assert.equal(again.source, 'tiles');
+  assert.equal(calls.length, 0);
+  assert.deepEqual(tileCalls, ['209_19.json']);
+});
+
+await test('tiles: memoised across radius steps and repeated calls', async () => {
+  reset();
+  const SUN_3AM = new Date('2026-12-20T02:00:00Z');
+  tileServer = serveTiles(overpassFixture());
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: SUN_3AM });
+  assert.equal(res.radiusUsed, 5000);
+  assert.deepEqual(res.places.map((p) => p.name), ['Far drinks']);
+  await findOpenPlaces({ ...AMS, mode: 'alcohol', now: SUN_3AM });
+  await findOpenPlaces({ ...AMS, mode: 'cannabis', now: SUN_3AM });
+  const counts = {};
+  for (const t of tileCalls) counts[t] = (counts[t] || 0) + 1;
+  assert.ok(Object.values(counts).every((n) => n === 1), JSON.stringify(counts));
+  assert.equal(counts['meta.json'], 1);
+  assert.equal(calls.length, 0);
+});
+
+await test('tiles: caller abort during tile load -> AbortError', async () => {
+  reset();
+  const ok = serveTiles(overpassFixture());
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  tileServer = ok;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).endsWith('209_19.json')) await gate;
+    return origFetch(url, opts);
+  };
+  try {
+    const ctrl = new AbortController();
+    const p = findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20, signal: ctrl.signal });
+    setTimeout(() => ctrl.abort(), 20);
+    await assert.rejects(p, (e) => e.name === 'AbortError');
+    release();
+    // The shared tile fetch still completes and is reused.
+    const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+    assert.equal(res.source, 'tiles');
+    assert.equal(tileCalls.filter((t) => t === '209_19.json').length, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
 
 await test('MODES exported', () => {

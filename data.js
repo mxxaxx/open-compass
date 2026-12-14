@@ -1,5 +1,5 @@
-// Data layer: queries OpenStreetMap via Overpass, evaluates opening hours,
-// returns open places sorted by distance.
+// Data layer: reads OpenStreetMap data from static daily tiles (see TILES.md),
+// falling back to Overpass; evaluates opening hours, returns open places sorted by distance.
 
 import opening_hours from './vendor/opening_hours.mjs';
 import { haversine, bearing, pointInPolygon } from './geo.js';
@@ -145,6 +145,7 @@ let preferredEndpoint = 0;
 
 export function clearCache() {
   cache.clear();
+  clearTiles();
 }
 
 /** Forget endpoint cooldowns and preference (mainly for tests). */
@@ -241,6 +242,162 @@ async function fetchElements(mode, variant, lat, lon, radius, signal) {
   const e = new Error(FRIENDLY_ERROR);
   e.cause = lastErr;
   throw e;
+}
+
+// ---------------------------------------------------------------- static tiles
+
+export const TILES_META_URL = new URL('./tiles/meta.json', import.meta.url).href;
+const META_FAIL_TTL_MS = 60 * 1000; // don't re-request a missing/broken meta.json on every radius step
+const TILE_TIMEOUT_MS = 20000;
+
+const TAG_EQ = (v) => (x) => x === v;
+const TAG_RE = (re) => (x) => x !== undefined && re.test(x);
+
+/**
+ * JS mirror of the Overpass tag filters for (mode, variant) — what buildQuery selects
+ * (radius < 40 km). Tiles hold everything, so the 40 km step uses the same filter
+ * instead of Overpass's narrower 40 km query.
+ */
+export function matchesQuery(tags, mode, variant = 'base') {
+  const t = tags || {};
+  const has = (k) => Object.prototype.hasOwnProperty.call(t, k);
+  const broad = (shops) => has('shop') && shops.includes(t.shop) && t.alcohol !== 'no';
+  if (mode === 'cannabis') {
+    return (
+      TAG_EQ('cannabis')(t.shop) ||
+      TAG_EQ('coffeeshop')(t.amenity) ||
+      TAG_RE(SPIRITS_RE)(t.cannabis) ||
+      TAG_RE(/^(yes|only)$/)(t['cannabis:recreational'])
+    );
+  }
+  if (mode !== 'alcohol') return false;
+  if (variant === 'nl-spirits') {
+    return broad(DRINK_SHOPS) || (has('shop') && TAG_RE(SPIRITS_RE)(t['drink:spirits']));
+  }
+  if (broad(ALCOHOL_SHOPS)) return true;
+  if (variant === 'uk') {
+    return (
+      has('shop') && UK_SMALL_SHOPS.includes(t.shop) &&
+      ['beer', 'wine', 'spirits'].some((d) => TAG_RE(DRINK_YES_RE)(t[`drink:${d}`]))
+    );
+  }
+  return false;
+}
+
+let metaMemo = null; // { time, ttl, promise }
+const tileMemo = new Map(); // `${generated}|${key}` -> Promise<elements[]>
+let tileGeneration = null;
+
+function clearTiles() {
+  metaMemo = null;
+  tileMemo.clear();
+  tileGeneration = null;
+}
+
+class TileError extends Error {}
+
+/** Wait for a shared promise, but reject early if this caller's signal aborts. */
+function withSignal(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (v) => { signal.removeEventListener('abort', onAbort); resolve(v); },
+      (e) => { signal.removeEventListener('abort', onAbort); reject(e); },
+    );
+  });
+}
+
+/** GET + parse JSON with its own timeout (shared by callers, so not tied to one signal). */
+async function getJson(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TILE_TIMEOUT_MS);
+  try {
+    let res;
+    try {
+      res = await fetch(url, { signal: ctrl.signal });
+    } catch (err) {
+      throw new TileError(`fetch failed: ${url}`, { cause: err });
+    }
+    if (!res || !res.ok) throw new TileError(`HTTP ${res && res.status}: ${url}`);
+    try {
+      return await res.json();
+    } catch (err) {
+      throw new TileError(`bad JSON: ${url}`, { cause: err });
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function loadMeta() {
+  const now = Date.now();
+  if (metaMemo && now - metaMemo.time < metaMemo.ttl) return metaMemo.promise;
+  const memo = { time: now, ttl: CACHE_TTL_MS, promise: null };
+  memo.promise = getJson(TILES_META_URL).then((m) => {
+    const size = m && m.tileSize;
+    if (!m || m.version !== 1 || !Array.isArray(m.tiles) || !(typeof size === 'number' && size > 0)) {
+      throw new TileError('bad meta.json');
+    }
+    const meta = { generated: typeof m.generated === 'string' ? m.generated : null, tileSize: size, tiles: new Set(m.tiles.map(String)) };
+    if (tileGeneration !== meta.generated) {
+      tileMemo.clear();
+      tileGeneration = meta.generated;
+    }
+    return meta;
+  });
+  memo.promise.catch(() => { memo.ttl = META_FAIL_TTL_MS; });
+  metaMemo = memo;
+  return memo.promise;
+}
+
+function loadTile(meta, key) {
+  const id = `${meta.generated}|${key}`;
+  let p = tileMemo.get(id);
+  if (!p) {
+    p = getJson(new URL(`./tiles/${key}.json`, import.meta.url).href).then((j) => {
+      if (!j || !Array.isArray(j.elements)) throw new TileError(`bad tile ${key}`);
+      return j.elements;
+    });
+    tileMemo.set(id, p);
+    p.catch(() => { if (tileMemo.get(id) === p) tileMemo.delete(id); });
+  }
+  return p;
+}
+
+/** Tile keys (listed in meta) whose cells intersect the bbox of a circle of `radius` m. */
+export function tileKeysFor(lat, lon, radius, tileSize = 0.25, listed = null) {
+  const dLat = radius / 111320;
+  const maxAbsLat = Math.min(89.9, Math.abs(lat) + dLat);
+  const dLon = Math.min(180, radius / (111320 * Math.cos((maxAbsLat * Math.PI) / 180)));
+  const y0 = Math.floor((lat - dLat) / tileSize);
+  const y1 = Math.floor((lat + dLat) / tileSize);
+  const x0 = Math.floor((lon - dLon) / tileSize);
+  const x1 = Math.floor((lon + dLon) / tileSize);
+  const keys = [];
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const k = `${y}_${x}`;
+      if (!listed || listed.has(k)) keys.push(k);
+    }
+  }
+  return keys;
+}
+
+async function tileElements(meta, mode, variant, lat, lon, radius, signal) {
+  const keys = tileKeysFor(lat, lon, radius, meta.tileSize, meta.tiles);
+  const tiles = await withSignal(Promise.all(keys.map((k) => loadTile(meta, k))), signal);
+  const out = [];
+  for (const elements of tiles) {
+    for (const el of elements) {
+      const c = el && coordsOf(el);
+      if (!c || haversine(lat, lon, c[0], c[1]) > radius) continue;
+      if (matchesQuery(el.tags, mode, variant)) out.push(el);
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- opening hours
@@ -401,7 +558,10 @@ export function toPlaces(elements, { lat, lon, mode, now = new Date(), spiritsOn
  *   expansion continues until an open spirits seller is found.
  * @param {number} [opts.deadlineMs=DEADLINE_MS] overall time budget; on expiry the
  *   friendly "Couldn't reach the map data server" error is thrown.
- * @returns {Promise<{places: object[], radiusUsed: number, country: 'NL'|'UK'|null}>}
+ * Data comes from the static tiles (TILES.md) when available, else Overpass.
+ * @returns {Promise<{places: object[], radiusUsed: number, country: 'NL'|'UK'|null,
+ *   source?: 'tiles'|'overpass', dataDate?: string|null}>} dataDate = tiles' meta.generated
+ *   (source and dataDate are absent on the cannabis short-circuit).
  */
 export async function findOpenPlaces({
   lat, lon, mode, now = new Date(), signal, includeUnknown = false, spiritsOnly = false,
@@ -427,20 +587,40 @@ export async function findOpenPlaces({
   const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, deadlineMs);
 
   try {
+    // Static tiles first; Overpass only if meta.json or a needed tile can't be loaded.
+    let meta = null;
+    try {
+      meta = await withSignal(loadMeta(), ctrl.signal);
+    } catch (err) {
+      if (!(err instanceof TileError)) throw err;
+    }
+    let source = meta ? 'tiles' : 'overpass';
+    const done = (places, radiusUsed) => ({
+      places, radiusUsed, country, source, dataDate: source === 'tiles' ? meta.generated : null,
+    });
     let radiusUsed = RADII[RADII.length - 1];
     for (const radius of RADII) {
-      const elements = await fetchElements(mode, variant, lat, lon, radius, ctrl.signal);
+      let elements = null;
+      if (source === 'tiles') {
+        try {
+          elements = await tileElements(meta, mode, variant, lat, lon, radius, ctrl.signal);
+        } catch (err) {
+          if (!(err instanceof TileError)) throw err;
+          source = 'overpass';
+        }
+      }
+      if (!elements) elements = await fetchElements(mode, variant, lat, lon, radius, ctrl.signal);
       let places = toPlaces(elements, { lat, lon, mode, now, spiritsOnly }).filter(
         (p) => p.distance <= radius * 1.05 && (p.open || (includeUnknown && !p.hoursKnown)),
       );
       if (mode === 'cannabis') places = places.filter((p) => p.country === 'NL');
       if (places.length) {
         places.sort((a, b) => a.distance - b.distance || (a.hoursKnown === b.hoursKnown ? 0 : a.hoursKnown ? -1 : 1));
-        return { places, radiusUsed: radius, country };
+        return done(places, radius);
       }
       radiusUsed = radius;
     }
-    return { places: [], radiusUsed, country };
+    return done([], radiusUsed);
   } catch (err) {
     if (timedOut && !signal?.aborted) {
       const e = new Error(FRIENDLY_ERROR);

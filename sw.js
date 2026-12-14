@@ -1,5 +1,5 @@
 /* Open Compass service worker */
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = `open-compass-${VERSION}`;
 
 const SHELL = [
@@ -44,14 +44,20 @@ self.addEventListener('activate', (event) => {
 });
 
 const CACHE_FIRST = new Set([scopeUrl('./vendor/opening_hours.mjs')]);
+// Daily data tiles (tiles/meta.json, tiles/<key>.json): never precached; always
+// network-first so a new day's data shows up, with the cached copy as offline fallback.
+const TILES_PREFIX = new URL(scopeUrl('./tiles/')).pathname;
+const isTile = (url) => url.pathname.startsWith(TILES_PREFIX) && url.pathname.endsWith('.json');
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return; // never touch Overpass, tiles, etc.
+  if (url.origin !== self.location.origin) return; // never touch Overpass etc.
 
-  if (req.mode !== 'navigate' && CACHE_FIRST.has(url.origin + url.pathname)) {
+  if (isTile(url)) {
+    event.respondWith(networkFirst(req));
+  } else if (req.mode !== 'navigate' && CACHE_FIRST.has(url.origin + url.pathname)) {
     event.respondWith(cacheFirst(req));
   } else {
     event.respondWith(networkFirst(req));
