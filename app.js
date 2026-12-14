@@ -60,7 +60,7 @@ const els = {
   idleSub: $('idle-sub'), busyText: $('busy-text'),
   distNum: $('dist-num'), distUnit: $('dist-unit'),
   name: $('place-name'), kind: $('place-kind'), open: $('place-open'), addr: $('place-addr'),
-  dir: $('directions'), alts: $('alts'), pick: $('place-pick'), pickSel: $('place-select'), pickLabel: $('place-pick-label'),
+  dir: $('directions'), alts: $('alts'),
   msgEmoji: $('msg-emoji'), msgTitle: $('msg-title'), msgBody: $('msg-body'),
   note: $('note'), sr: $('sr'),
   spirits: $('spirits'), spiritsHint: $('spirits-hint'), filters: $('filters'),
@@ -68,9 +68,8 @@ const els = {
 };
 
 // ---------------------------------------------------------------- state
-const PICK_MODES = new Set(['bar', 'club']);
-const PICK_COUNT = 10;
-let pickKey = '';
+const LIST_MODES = new Set(['bar', 'club']); // scrollable list of the 10 closest
+const LIST_COUNT = 10;
 
 const S = {
   mode: loadMode(),
@@ -367,36 +366,27 @@ function renderResult() {
   setAttr(els.dir, 'href', `https://maps.apple.com/?daddr=${t.lat.toFixed(6)},${t.lon.toFixed(6)}&dirflg=w`);
   setAttr(els.dir, 'aria-label', `Walking directions to ${name}`);
 
-  const picker = PICK_MODES.has(S.mode);
-  renderPicker(picker ? S.places.slice(0, PICK_COUNT) : [], t);
-  renderAlts(picker ? [] : S.places.filter((p) => p !== t).slice(0, 2));
+  const list = LIST_MODES.has(S.mode);
+  if (els.alts.classList.contains('alts-scroll') !== list) els.alts.classList.toggle('alts-scroll', list);
+  // Bar / club: everything in the 10 closest except the target, in the same cards; scrolls after two rows.
+  renderAlts(S.places.filter((p) => p !== t).slice(0, list ? LIST_COUNT - 1 : 2));
+  if (list) fitAltsHeight();
   updateAltArrows(compassHeadingShown);
   if (body.dataset.state !== 'result') setState('result');
   compass.kick(); // the target bearing may have changed: wake the render loop
   announce(t);
 }
 
-// Bar / club: a native dropdown of the 10 closest, so the user can choose which one the compass points to.
-function renderPicker(list, t) {
-  if (els.pick.hidden !== (list.length < 2)) els.pick.hidden = list.length < 2;
-  if (list.length < 2) { pickKey = ''; return; }
-  const key = list.map((p) => p.id).join('|');
-  if (key !== pickKey) {
-    pickKey = key;
-    els.pickSel.replaceChildren(...list.map((p) => new Option('', p.id)));
-  }
-  list.forEach((p, i) => {
-    const o = els.pickSel.options[i];
-    const txt = `${i + 1}. ${p.name || p.kind} · ${formatDistance(p.distance)} · ${p.hoursKnown ? openLabel(p).text : 'Hours unknown'}`;
-    if (o.text !== txt) o.text = txt;
-  });
-  if (els.pickSel.value !== t.id) els.pickSel.value = t.id;
-  setText(els.pickLabel, `${list.length} closest ${S.mode === 'club' ? 'clubs' : 'bars'}`);
+// Keep the scrollable list exactly two rows tall, whatever the theme's row height.
+let altsFitKey = '';
+function fitAltsHeight() {
+  const rows = els.alts.children;
+  const key = altsKey + '|' + document.documentElement.dataset.theme + '|' + innerWidth;
+  if (rows.length < 3 || key === altsFitKey) return;
+  altsFitKey = key;
+  const h = rows[1].getBoundingClientRect().bottom - rows[0].getBoundingClientRect().top;
+  if (h > 0) els.alts.style.setProperty('--alts-max', Math.ceil(h + 2) + 'px');
 }
-els.pickSel.addEventListener('change', () => {
-  S.selectedId = els.pickSel.value;
-  renderResult();
-});
 
 els.alts.addEventListener('click', (e) => {
   const btn = e.target.closest('.alt');
