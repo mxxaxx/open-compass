@@ -38,7 +38,7 @@ html[data-theme="m12"] body[data-mode] {
   --dial: min(74vw, 35dvh, 360px);
 }
 html[data-theme="m12"] body[data-mode="alcohol"],
-html[data-theme="m12"] body[data-mode="alcohol"][data-spirits-hint] { --dial: min(70vw, 31dvh, 360px); }
+html[data-theme="m12"] body[data-mode="alcohol"][data-spirits-hint] { --dial: min(66vw, 28dvh, 360px); }
 html[data-theme="m12"],
 html[data-theme="m12"] body {
   background: var(--paper);
@@ -65,7 +65,6 @@ html[data-theme="m12"] .top::before {
   background: linear-gradient(90deg, var(--violet) 0 37%, var(--slate) 37%);
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
-html[data-theme="m12"] .top:has(.icon-btn:not([hidden]))::before { letter-spacing: .1em; font-size: 11px; }
 html[data-theme="m12"] .seg {
   flex: none;
   display: grid; grid-template-columns: auto auto; gap: 2px;
@@ -84,14 +83,37 @@ html[data-theme="m12"] .seg-btn[aria-checked="true"] {
   color: var(--violet); background: var(--white);
   box-shadow: 0 1px 2px rgba(80,60,130,.08), 0 4px 14px rgba(110,84,168,.12);
 }
+/* category dropdown: wordmark + refresh on the first line, then one soft full-width pill
+   that holds the "Find" caption and the select */
+html[data-theme="m12"] .top::before { order: -2; }
+html[data-theme="m12"] .top .icon-btn { order: -1; }
+html[data-theme="m12"] .mode-pick {
+  order: 1; flex: 1 0 100%; min-width: 0;
+  flex-direction: row; align-items: center; gap: 0;
+  height: 48px; padding: 2px 2px 2px 20px; border-radius: 999px;
+  background: var(--mist);
+  transition: background-color .25s, box-shadow .25s;
+}
+html[data-theme="m12"] .mode-label {
+  flex: none; padding-right: 12px; margin-right: 2px;
+  border-right: 1.5px solid var(--haze);
+  font: 700 11px/1 var(--round); letter-spacing: .18em; text-transform: uppercase; color: var(--slate);
+}
 html[data-theme="m12"] #mode-select {
   -webkit-appearance: none; appearance: none;
-  flex: none; height: 40px; max-width: 60%;
-  padding: 0 34px 0 16px;
+  flex: 1 1 auto; width: auto; max-width: none; min-width: 0; height: 44px; margin: 0;
+  padding: 0 44px 0 12px;
   border: 0; border-radius: 999px;
-  background: var(--mist) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%236E54A8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 14px center / 11px 7px no-repeat;
-  color: var(--violet); font: 700 14px var(--font);
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%236E54A8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 18px center / 12px 8px no-repeat;
+  color: var(--violet); font: 700 16px/1.2 var(--font); letter-spacing: 0;
+  text-overflow: ellipsis; cursor: pointer;
 }
+html[data-theme="m12"] #mode-select:hover { color: var(--violet); }
+html[data-theme="m12"] .mode-pick:hover { background: var(--haze); }
+html[data-theme="m12"] #mode-select:focus-visible { outline: none; }
+html[data-theme="m12"] .mode-pick:has(#mode-select:focus-visible) { box-shadow: 0 0 0 3px rgba(166,139,214,.45); }
+html[data-theme="m12"] #mode-select option { background: var(--white); color: var(--ink); font: 600 16px var(--font); }
+
 html[data-theme="m12"] .icon-btn,
 html[data-theme="m12"] body[data-mode] .icon-btn {
   width: 36px; height: 36px; margin-left: 0;
@@ -101,7 +123,7 @@ html[data-theme="m12"] body[data-mode] .icon-btn {
 html[data-theme="m12"] .icon-btn svg { width: 17px; height: 17px; }
 html[data-theme="m12"] .icon-btn:active { background: var(--haze); color: var(--violet); }
 
-html[data-theme="m12"] .filters { order: 3; flex: 1 0 100%; display: flex; margin: 12px 0 0; }
+html[data-theme="m12"] .filters { order: 3; flex: 1 0 100%; display: flex; margin: 8px 0 0; }
 html[data-theme="m12"] body[data-mode]:not([data-mode="alcohol"]) .filters { display: none; }
 html[data-theme="m12"] .chip-switch,
 html[data-theme="m12"] .chip-switch[aria-checked="true"] {

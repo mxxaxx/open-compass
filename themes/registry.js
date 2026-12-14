@@ -20,5 +20,8 @@ window.OC_THEMES = [
   { id: 'm12',       name: 'Lilac light',     file: './themes/m12.css',  swatch: ['#fcfaff', '#2d2540', '#a68bd6'], scheme: 'light' },
   { id: 'c01',       name: 'Cyber HUD',       file: './themes/c01.css',  swatch: ['#04070d', '#ddfbff', '#ff2bd6'], scheme: 'dark' },
   { id: 'c07',       name: 'Pixel quest',     file: './themes/c07.css',  swatch: ['#1a1c2c', '#f4f4f4', '#a7f070'], scheme: 'dark' },
+  { id: 'brass',     name: 'Brass instrument', file: './themes/brass.css', swatch: ['#0b0c10', '#f2e9d8', '#d9b56a'], scheme: 'dark' },
+  { id: 'mono',      name: 'Monochrome',      file: './themes/mono.css', swatch: ['#111111', '#f5f5f5', '#4f86ff'], scheme: 'dark' },
+  { id: 'type',      name: 'Typography',      file: './themes/type.css', swatch: ['#0a0a0b', '#f2f1ed', '#ff6b86'], scheme: 'dark' },
 ];
 window.OC_THEME_DEFAULT = 'navigator';

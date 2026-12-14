@@ -42,6 +42,9 @@ const SHELL = [
   './themes/m12.css',
   './themes/c01.css',
   './themes/c07.css',
+  './themes/brass.css',
+  './themes/mono.css',
+  './themes/type.css',
 ];
 
 const scopeUrl = (path) => new URL(path, self.registration.scope).href;

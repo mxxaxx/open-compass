@@ -38,6 +38,8 @@ html[data-theme="m11"] body[data-mode] {
   --d50: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2' height='2' shape-rendering='crispEdges'%3E%3Crect width='1' height='1' fill='%23141414'/%3E%3Crect x='1' y='1' width='1' height='1' fill='%23141414'/%3E%3C/svg%3E");
   --dial: min(70vw, 33dvh, 360px);
 }
+/* alcohol mode carries the Find row and the spirits row: give the dial a little less */
+html[data-theme="m11"] body[data-mode="alcohol"] { --dial: min(66vw, 30dvh, 360px); }
 html[data-theme="m11"],
 html[data-theme="m11"] body {
   background: var(--paper);
@@ -85,18 +87,31 @@ html[data-theme="m11"] .seg-btn[aria-checked="true"] > span:not(.seg-emoji) { ba
 html[data-theme="m11"] .seg-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: -5px; }
 html[data-theme="m11"] .seg-btn[aria-checked="true"]:focus-visible { outline-color: var(--paper); }
 
+/* category dropdown: ruled newsprint field with a mono "FIND" caption, chevron in its own ruled cell */
+html[data-theme="m11"] .top { align-items: flex-end; }
+html[data-theme="m11"] .mode-pick { flex: 1 1 0; min-width: 0; gap: 5px; }
+html[data-theme="m11"] .mode-label {
+  font: 500 10px/1 var(--mono); letter-spacing: .24em; text-transform: uppercase; color: var(--g1);
+}
 html[data-theme="m11"] #mode-select {
   -webkit-appearance: none; appearance: none;
-  flex: 1 1 0; min-width: 0; height: 41px;
-  padding: 0 34px 0 12px;
+  flex: none; width: 100%; max-width: none; min-width: 0; height: 44px; margin: 0;
+  padding: 0 40px 0 12px;
   border: 1.5px solid var(--ink); border-radius: 3px;
-  background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23141414'/%3E%3C/svg%3E") right 12px center / 10px 6px no-repeat;
-  color: var(--ink); font: 500 15px var(--serif);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23141414'/%3E%3C/svg%3E") right 13px center / 10px 6px no-repeat,
+    linear-gradient(var(--ink), var(--ink)) right 36px center / 1.5px 100% no-repeat,
+    var(--paper);
+  color: var(--ink); font: 500 16px/1.2 var(--serif); letter-spacing: 0;
+  text-overflow: ellipsis; cursor: pointer;
 }
+html[data-theme="m11"] #mode-select:hover { color: var(--ink); background-color: #dedcd4; }
+html[data-theme="m11"] #mode-select:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+html[data-theme="m11"] #mode-select option { background: var(--paper); color: var(--ink); font: 500 16px var(--serif); }
 
 html[data-theme="m11"] .icon-btn,
 html[data-theme="m11"] body[data-mode] .icon-btn {
-  width: 41px; height: 41px; margin-left: 0;
+  width: 44px; height: 44px; margin-left: 0;
   border: 1.5px solid var(--ink); border-radius: 3px;
   background: var(--paper); color: var(--ink);
 }

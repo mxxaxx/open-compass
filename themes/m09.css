@@ -92,21 +92,35 @@ html[data-theme="m09"] .seg-btn[data-mode="cannabis"] {
 }
 html[data-theme="m09"] .seg-btn:not([data-mode="alcohol"]):not([data-mode="cannabis"])::before { display: none; }
 
-/* category <select> (if the 4-category picker is present) */
+/* category dropdown: frosted-glass field, "Find" caption above, matches the refresh tile */
+html[data-theme="m09"] .top { align-items: flex-end; }
+html[data-theme="m09"] .mode-pick { flex: 1 1 0; min-width: 0; gap: 6px; }
+html[data-theme="m09"] .mode-label {
+  padding-left: 4px;
+  font: 600 11px/1 var(--font); letter-spacing: .14em; text-transform: uppercase; color: var(--text-2);
+}
 html[data-theme="m09"] #mode-select {
   -webkit-appearance: none; appearance: none;
-  flex: 1 1 0; min-width: 0; height: 42px;
-  padding: 0 38px 0 14px;
-  border-radius: 13px; border: 1px solid var(--edge);
-  background: var(--glass) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%235E6A79' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 14px center / 12px 8px no-repeat;
+  flex: none; width: 100%; max-width: none; min-width: 0; height: 44px; margin: 0;
+  padding: 0 42px 0 14px;
+  border-radius: 14px; border: 1px solid var(--edge);
+  background: var(--glass) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%232F6FD6' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 16px center / 12px 8px no-repeat;
   box-shadow: var(--glass-shadow);
   -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
-  color: var(--text); font: 600 15px var(--font);
+  color: var(--text); font: 600 16px/1.2 var(--font); letter-spacing: -.005em;
+  text-overflow: ellipsis; cursor: pointer;
+  transition: background-color .2s, box-shadow .2s;
 }
+html[data-theme="m09"] #mode-select:hover { color: var(--text); background-color: rgba(255,255,255,.72); }
+html[data-theme="m09"] #mode-select:focus-visible {
+  outline: none;
+  box-shadow: var(--glass-shadow), 0 0 0 3px rgba(47,111,214,.28);
+}
+html[data-theme="m09"] #mode-select option { background: #fff; color: var(--text); font: 500 16px var(--font); }
 
 html[data-theme="m09"] .icon-btn {
-  width: 42px; height: 42px; margin-left: 0;
-  border-radius: 13px;
+  width: 44px; height: 44px; margin-left: 0;
+  border-radius: 14px;
   color: var(--text-2);
   background: var(--glass);
   border: 1px solid var(--edge);

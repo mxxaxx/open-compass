@@ -39,8 +39,8 @@ html[data-theme="c01"] body[data-mode] {
   --cut: 12px;
   --dial: min(74vw, 34dvh, 380px);
 }
-html[data-theme="c01"] body[data-mode="alcohol"] { --dial: min(72vw, 30dvh, 380px); }
-html[data-theme="c01"] body[data-mode="alcohol"][data-spirits-hint] { --dial: min(72vw, 27dvh, 380px); }
+html[data-theme="c01"] body[data-mode="alcohol"] { --dial: min(72vw, 28dvh, 380px); }
+html[data-theme="c01"] body[data-mode="alcohol"][data-spirits-hint] { --dial: min(72vw, 25dvh, 380px); }
 html[data-theme="c01"],
 html[data-theme="c01"] body {
   background: var(--void);
@@ -113,19 +113,37 @@ html[data-theme="c01"] .seg-btn[data-mode="cannabis"] {
 html[data-theme="c01"] .seg-btn:not([data-mode="alcohol"]):not([data-mode="cannabis"])::before { display: none; }
 html[data-theme="c01"] .seg-btn:focus-visible { outline: 2px solid var(--ice); outline-offset: -4px; }
 
+/* category dropdown: chamfered HUD field under a mono "FIND //" caption */
+html[data-theme="c01"] .top { align-items: flex-end; row-gap: 8px; }
+html[data-theme="c01"] .mode-pick { flex: 1 1 calc(100% - 60px); min-width: 0; gap: 6px; }
+html[data-theme="c01"] .mode-label {
+  font: 11px/1 var(--mono); letter-spacing: .22em; text-transform: uppercase; color: var(--teal-dim);
+}
+html[data-theme="c01"] .mode-label::after { content: " //"; color: var(--mag); }
 html[data-theme="c01"] #mode-select {
   -webkit-appearance: none; appearance: none;
-  flex: 1 1 0; min-width: 0; height: 46px;
-  padding: 0 38px 0 16px;
+  flex: none; width: 100%; max-width: none; min-width: 0; height: 44px; margin: 0;
+  padding: 0 44px 0 16px;
   border: 1px solid var(--teal-dim); border-radius: 0;
-  background: var(--deck) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1 6 6 11 1' fill='none' stroke='%2318F2E0' stroke-width='1.8'/%3E%3C/svg%3E") right 14px center / 12px 8px no-repeat;
+  /* chevron, the two chamfer edges (the clip cuts the border there), faint scanlines */
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1 6 6 11 1' fill='none' stroke='%2318F2E0' stroke-width='1.8'/%3E%3C/svg%3E") right 16px center / 12px 8px no-repeat,
+    linear-gradient(to bottom right, transparent calc(50% - .8px), var(--teal-dim) calc(50% - .8px) calc(50% + .8px), transparent calc(50% + .8px)) left -1px top -1px / var(--cut) var(--cut) no-repeat,
+    linear-gradient(to bottom right, transparent calc(50% - .8px), var(--teal-dim) calc(50% - .8px) calc(50% + .8px), transparent calc(50% + .8px)) right -1px bottom -1px / var(--cut) var(--cut) no-repeat,
+    linear-gradient(90deg, rgba(24,242,224,.10), transparent 70%),
+    var(--deck);
   clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
-  color: var(--teal); font: 600 14px var(--font); letter-spacing: .16em; text-transform: uppercase;
+  color: var(--teal); font: 600 16px/1.2 var(--font); letter-spacing: .1em; text-transform: uppercase;
+  text-shadow: 0 0 10px rgba(24,242,224,.35);
+  text-overflow: ellipsis; cursor: pointer;
 }
+html[data-theme="c01"] #mode-select:hover { color: var(--ice); }
+html[data-theme="c01"] #mode-select:focus-visible { outline: none; border-color: var(--teal); box-shadow: inset 0 0 0 1px var(--teal), inset 0 0 14px rgba(24,242,224,.25); }
+html[data-theme="c01"] #mode-select option { background: var(--deck); color: var(--ice); font: 500 16px var(--font); text-transform: none; letter-spacing: 0; text-shadow: none; }
 
 html[data-theme="c01"] .icon-btn,
 html[data-theme="c01"] body[data-mode] .icon-btn {
-  width: 46px; height: 46px; margin-left: 8px;
+  width: 44px; height: 44px; margin-left: 10px;
   border: 1px solid var(--teal-dim); border-radius: 0;
   background: var(--deck); color: var(--teal);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);

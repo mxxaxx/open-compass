@@ -1,0 +1,221 @@
+/* Open Compass look: "mono" — Monochrome, one accent (lead round, minimal-3). Near-black and
+   greys everywhere; the only colour is the needle (plus the title underline and focus ring).
+   The single accent is never orange: electric blue for shops, with crisp green / rose / violet for
+   coffeeshops, bars and clubs. Font: Inter. Every rule is scoped to html[data-theme="mono"].
+   Dial/arrow transforms are left to app.js. */
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
+
+html[data-theme="mono"] {
+  --bg: #0e0e0f; --bg-2: #161617; --bg-3: #1e1e20;
+  --line: #232325; --line-2: #2f2f32;
+  --text: #f5f5f5; --text-2: #bdbdbf; --muted: #8a8a8e; --low: #5a5a5e;
+  --north: #f5f5f5; --warn: #f5f5f5; --danger: #f5f5f5;
+  --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --serif: var(--font);
+  color-scheme: dark;
+  background: #0e0e0f;
+}
+html[data-theme="mono"] body[data-mode="alcohol"] { --accent: #4f86ff; --accent-rgb: 79, 134, 255; --accent-ink: #fff; --accent-deep: #2f5fd6; }
+html[data-theme="mono"] body[data-mode="cannabis"] { --accent: #34d67a; --accent-rgb: 52, 214, 122; --accent-ink: #04190c; --accent-deep: #1e9a55; }
+html[data-theme="mono"] body[data-mode="bar"] { --accent: #ff4d79; --accent-rgb: 255, 77, 121; --accent-ink: #fff; --accent-deep: #c92a55; }
+html[data-theme="mono"] body[data-mode="club"] { --accent: #b07cff; --accent-rgb: 176, 124, 255; --accent-ink: #fff; --accent-deep: #7b4fd6; }
+
+html[data-theme="mono"] body { background: #0e0e0f; font-family: var(--font); color: var(--text); }
+html[data-theme="mono"] body::before {
+  inset: -20% -20% auto -20%; height: 72%;
+  background: radial-gradient(closest-side, rgba(255,255,255,.035), transparent 80%);
+  -webkit-mask: none; mask: none;
+}
+html[data-theme="mono"] :focus-visible { outline-color: var(--accent); }
+
+/* ---------- header: one quiet field "Find  Bar / pub ⌄", switch, refresh ---------- */
+html[data-theme="mono"] .top { gap: 8px; align-items: center; padding: 2px 0 0; border: 0; }
+html[data-theme="mono"] .mode-pick {
+  position: relative; flex: 1 1 auto; min-width: 0;
+  display: flex; flex-direction: row; align-items: center; gap: 0;
+  height: 48px; padding: 0; border-radius: 14px;
+  background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--line);
+  transition: box-shadow .2s;
+}
+html[data-theme="mono"] .mode-pick:focus-within { box-shadow: inset 0 0 0 1px #4a4a4e, 0 0 0 3px rgba(var(--accent-rgb), .35); }
+html[data-theme="mono"] .mode-label {
+  position: absolute; left: 16px; top: 8px; pointer-events: none;
+  font: 600 10px/1 var(--font); letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
+}
+html[data-theme="mono"] .mode-select,
+html[data-theme="mono"] #mode-select {
+  -webkit-appearance: none; appearance: none;
+  flex: 1 1 auto; width: 100%; min-width: 0; max-width: none; height: 48px; margin: 0; padding: 15px 34px 0 15px;
+  border: 0; border-radius: 14px; line-height: 1.2; background-color: transparent; color: var(--text);
+  font-family: var(--font); font-size: 16px; font-weight: 600; letter-spacing: -.01em;
+  text-overflow: ellipsis; cursor: pointer; outline: none;
+  filter: grayscale(1); /* emoji stay monochrome too */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%238a8a8e' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 15px center; background-size: 12px 8px;
+}
+html[data-theme="mono"] .mode-select option { background: #1c1c1e; color: #f5f5f5; font-family: var(--font); font-size: 16px; }
+
+html[data-theme="mono"] .filters { margin: 0; display: block; flex: none; }
+html[data-theme="mono"] body:not([data-mode="alcohol"]) .filters { display: none; }
+html[data-theme="mono"] .chip-emoji { display: none; }
+html[data-theme="mono"] .chip-switch,
+html[data-theme="mono"] .chip-switch[aria-checked="true"] {
+  height: 48px; padding: 0 6px 0 13px; gap: 6px; border: 0; border-radius: 14px;
+  background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--line);
+  font-family: var(--font); font-style: normal; font-size: 14px; font-weight: 600; letter-spacing: -.01em;
+  color: var(--text-2); text-decoration: none;
+}
+html[data-theme="mono"] .chip-switch .knob {
+  display: block; width: 34px; height: 22px; margin: 0 2px 0 0; border-radius: 11px; background: #2a2a2c; box-shadow: none;
+}
+html[data-theme="mono"] .chip-switch .knob::after { top: 3px; left: 3px; width: 16px; height: 16px; background: #8a8a8e; box-shadow: none; }
+html[data-theme="mono"] .chip-switch[aria-checked="true"] { color: var(--text); box-shadow: inset 0 0 0 1px #555; background: #222; }
+html[data-theme="mono"] .chip-switch[aria-checked="true"] .knob { background: #f5f5f5; }
+html[data-theme="mono"] .chip-switch[aria-checked="true"] .knob::after { transform: translateX(12px); background: #111; }
+html[data-theme="mono"] .icon-btn {
+  width: 48px; height: 48px; margin: 0; border: 0; border-radius: 14px;
+  background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--line); color: var(--text-2);
+}
+html[data-theme="mono"] body:not([data-mode="alcohol"]) .icon-btn { margin-left: 0; }
+html[data-theme="mono"] .icon-btn:active { background: var(--bg-3); color: var(--text); }
+html[data-theme="mono"] .filter-hint { margin: 8px 0 0; text-align: center; font-family: var(--font); font-style: normal; font-size: 12px; color: var(--muted); }
+
+/* ---------- the dial: graphite face, grey ticks, coloured needle ---------- */
+html[data-theme="mono"] .stage,
+html[data-theme="mono"] body[data-mode="alcohol"] .stage { padding-top: 2.6dvh; }
+html[data-theme="mono"] .dial-wrap { background: none; box-shadow: 0 20px 40px -12px rgba(0,0,0,.7); }
+html[data-theme="mono"] .dial { inset: 0; }
+html[data-theme="mono"] .dial-svg .face { fill: #151516; }
+html[data-theme="mono"] .dial-svg .ring-outer { stroke: #2a2a2c; stroke-width: 2; }
+html[data-theme="mono"] .dial-svg .ring-fine { stroke: #262628; stroke-width: 8; opacity: 1; }
+html[data-theme="mono"] .dial-svg .ring-inner { stroke: rgba(255,255,255,.05); stroke-width: 1.5; }
+html[data-theme="mono"] .dial-svg .rose,
+html[data-theme="mono"] .dial-svg .intercard { display: none; }
+html[data-theme="mono"] #ticks line { stroke: #3a3a3d; }
+html[data-theme="mono"] #ticks line.major { stroke: #77777b; stroke-width: 2.2; }
+html[data-theme="mono"] #ticks line.north { stroke: #f5f5f5; }
+html[data-theme="mono"] .dial-svg .north-mark { fill: #f5f5f5; }
+html[data-theme="mono"] .cardinals text { fill: #6e6e72; font-family: var(--font); font-weight: 600; }
+html[data-theme="mono"] .cardinals .card-n { fill: #f5f5f5; font-weight: 700; }
+html[data-theme="mono"] .glass {
+  inset: 0;
+  background: radial-gradient(120% 80% at 50% -10%, rgba(255,255,255,.04), transparent 55%);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.03), inset 0 -2px 6px rgba(0,0,0,.4), inset 0 0 22px rgba(0,0,0,.45);
+}
+html[data-theme="mono"] .lubber { top: -15px; background: #f5f5f5; }
+html[data-theme="mono"] .arrow-body {
+  fill: var(--accent); stroke: none;
+  filter: drop-shadow(0 6px 12px rgba(0,0,0,.6));
+}
+html[data-theme="mono"] .arrow-shine { display: block; fill: rgba(255,255,255,.18); }
+html[data-theme="mono"] .hub {
+  width: 9%; height: 9%; border: 3.5px solid #f5f5f5; background: #151516;
+  box-shadow: 0 2px 8px rgba(0,0,0,.6);
+}
+html[data-theme="mono"] .sweep {
+  background: conic-gradient(from 0deg, rgba(255,255,255,0) 0deg, rgba(255,255,255,.12) 52deg, transparent 53deg);
+}
+
+/* ---------- centred, quiet text ---------- */
+html[data-theme="mono"] .panel { align-items: center; text-align: center;
+  -webkit-mask: linear-gradient(#000 calc(100% - 20px), transparent); mask: linear-gradient(#000 calc(100% - 20px), transparent); }
+html[data-theme="mono"] .view-result,
+html[data-theme="mono"] .view-idle,
+html[data-theme="mono"] .view-msg { align-items: center; text-align: center; }
+html[data-theme="mono"] .distance {
+  justify-content: center; gap: 5px;
+  font-family: var(--font); font-size: clamp(56px, 19vw, 84px); font-weight: 800;
+  letter-spacing: -.05em; line-height: .92;
+}
+html[data-theme="mono"] .distance .unit { font-family: var(--font); font-style: normal; font-size: .34em; font-weight: 600; color: var(--muted); letter-spacing: -.01em; }
+html[data-theme="mono"] .place-name { margin-top: 10px; font-family: var(--font); font-size: 22px; font-weight: 700; letter-spacing: -.025em; }
+html[data-theme="mono"] .place-meta {
+  justify-content: center; margin-top: 7px; gap: 8px;
+  font-size: 15px; letter-spacing: -.005em; text-transform: none; color: var(--text-2);
+}
+html[data-theme="mono"] .dot { opacity: .35; }
+html[data-theme="mono"] .open-pill,
+html[data-theme="mono"] .open-pill.soon,
+html[data-theme="mono"] .open-pill.unknown {
+  padding: 3px 10px; border-radius: 999px; font-size: 13.5px; font-weight: 600; letter-spacing: -.005em;
+  color: var(--text); background: rgba(255,255,255,.07); box-shadow: none;
+}
+html[data-theme="mono"] .open-pill.soon { box-shadow: inset 0 0 0 1px rgba(255,255,255,.35); }
+html[data-theme="mono"] .open-pill.unknown { color: var(--text-2); }
+html[data-theme="mono"] .place-addr { margin-top: 5px; font-family: var(--font); font-style: normal; font-size: 14px; color: var(--muted); }
+html[data-theme="mono"] .btn-dir {
+  margin-top: 14px; height: 44px; padding: 0 22px 0 18px; gap: 8px;
+  border: 1px solid #3a3a3d; border-radius: 999px; background: transparent;
+  color: var(--text); font-family: var(--font); font-size: 15px; font-weight: 600; letter-spacing: -.01em; text-transform: none;
+}
+html[data-theme="mono"] .btn-dir svg { width: 16px; height: 16px; }
+html[data-theme="mono"] .btn-dir:active { background: rgba(255,255,255,.06); }
+html[data-theme="mono"] .alts { gap: 8px; margin-top: 14px; }
+html[data-theme="mono"] .alt {
+  min-height: 52px; padding: 8px 16px 8px 10px;
+  border: 1px solid var(--line); border-radius: 14px; background: #141415; box-shadow: none;
+}
+html[data-theme="mono"] .alt:active { background: #1a1a1c; border-color: var(--line-2); }
+html[data-theme="mono"] .alt-arrow { width: 30px; height: 30px; padding: 6px; border-radius: 50%; color: var(--text-2); background: rgba(255,255,255,.06); }
+html[data-theme="mono"] .alt-name { font-family: var(--font); font-weight: 600; font-size: 15px; }
+html[data-theme="mono"] .alt-name small { font-family: var(--font); font-size: 12.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); }
+html[data-theme="mono"] .alt-dist { font-family: var(--font); font-weight: 700; font-size: 15px; letter-spacing: -.01em; color: var(--text); }
+
+/* start screen */
+html[data-theme="mono"] .title {
+  font-family: var(--font); font-size: clamp(30px, 9vw, 40px); font-weight: 800; letter-spacing: -.04em; line-height: 1.05; text-align: center;
+}
+html[data-theme="mono"] .title em {
+  font-style: normal; color: inherit;
+  text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 6px; text-decoration-color: var(--accent);
+}
+html[data-theme="mono"] .sub { margin: 10px 0 20px; font-family: var(--font); font-size: 16px; color: var(--text-2); text-align: center; }
+html[data-theme="mono"] .btn-primary {
+  min-width: 200px; height: 56px; padding: 0 32px; border-radius: 999px;
+  background: #f5f5f5; color: #0e0e0f; box-shadow: none; text-shadow: none;
+  font-family: var(--font); font-size: 18px; font-weight: 700; letter-spacing: -.015em; text-transform: none;
+}
+html[data-theme="mono"] .btn-primary:active { background: #d6d6d8; box-shadow: none; }
+html[data-theme="mono"] .fine { text-align: center; font-size: 12px; }
+html[data-theme="mono"] .busy-text { font-family: var(--font); font-style: normal; font-weight: 600; font-size: 17px; color: var(--text-2); }
+
+/* calm states */
+html[data-theme="mono"] .msg-emoji {
+  width: 60px; height: 60px; border-radius: 50%; font-size: 28px; filter: grayscale(1);
+  background: var(--bg-2); border: 1px solid var(--line); box-shadow: none;
+}
+html[data-theme="mono"] .msg-title { font-family: var(--font); font-weight: 700; font-size: 22px; letter-spacing: -.025em; }
+html[data-theme="mono"] body[data-state="error"] .msg-title { color: var(--text); }
+html[data-theme="mono"] body[data-state="error"] .msg-emoji { background: var(--bg-2); border-color: var(--line); }
+html[data-theme="mono"] .view-msg .btn-primary { height: 50px; font-size: 17px; }
+html[data-theme="mono"] .note {
+  align-self: center; padding: 5px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.04);
+  background: rgba(255,255,255,.045); font-family: var(--font); font-style: normal; font-size: 12px; color: var(--muted);
+}
+html[data-theme="mono"] .note[data-action="compass"] {
+  min-height: 40px; padding: 9px 16px; border: 1px solid #444; border-radius: 999px;
+  background: #1c1c1e; color: var(--text); font-size: 14px; font-weight: 600;
+}
+
+/* (i) footer */
+html[data-theme="mono"] details.foot { text-align: center; }
+html[data-theme="mono"] details.foot summary {
+  border: 1px solid var(--line-2); color: var(--muted); font: italic 600 14px/1 Georgia, serif;
+}
+html[data-theme="mono"] .foot-body { justify-content: center; font-family: var(--font); font-size: 11px; }
+
+@media (max-height: 700px) {
+  html[data-theme="mono"] .distance { font-size: 56px; }
+  html[data-theme="mono"] .place-name { font-size: 20px; }
+  html[data-theme="mono"] .btn-dir { height: 38px; }
+  html[data-theme="mono"] .title { font-size: 32px; }
+  html[data-theme="mono"] .mode-pick, html[data-theme="mono"] .chip-switch, html[data-theme="mono"] .icon-btn { height: 46px; }
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-theme="mono"] .mode-pick:hover { box-shadow: inset 0 0 0 1px #3a3a3d; }
+  html[data-theme="mono"] .mode-select:hover { color: #fff; }
+  html[data-theme="mono"] .chip-switch:hover { background: #1c1c1e; }
+  html[data-theme="mono"] .icon-btn:hover { background: var(--bg-3); color: var(--text); }
+  html[data-theme="mono"] .btn-dir:hover { background: rgba(255,255,255,.05); }
+  html[data-theme="mono"] .alt:hover { border-color: var(--line-2); background-color: #18181a; }
+}

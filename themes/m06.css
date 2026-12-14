@@ -70,17 +70,25 @@ html[data-theme="m06"] .chip-switch .knob::after { top: 2.5px; left: 2.5px; widt
 html[data-theme="m06"] .chip-switch[aria-checked="true"] .knob { background: var(--dotc); border-color: var(--dotc); }
 html[data-theme="m06"] .chip-switch[aria-checked="true"] .knob::after { transform: translateX(12px); background: #fff; }
 html[data-theme="m06"] .icon-btn { width: 30px; height: 34px; margin: 0 -4px 0 -4px; color: var(--ink-2); background: none; border: 0; }
-html[data-theme="m06"] body[data-mode="cannabis"] .icon-btn { margin-left: auto; }
+html[data-theme="m06"] body:not([data-mode="alcohol"]) .icon-btn { margin-left: auto; }
 html[data-theme="m06"] .filter-hint { margin-top: 8px; font: 400 11.5px/1.3 var(--font); font-style: normal; color: var(--ink-2); text-align: right; }
 
+/* ---------- category dropdown: soft card pill ---------- */
+html[data-theme="m06"] .mode-pick { gap: 5px; }
+html[data-theme="m06"] .mode-label { padding-left: 4px; font: 600 10.5px/1 var(--font); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-2); }
 html[data-theme="m06"] #mode-select {
   -webkit-appearance: none; appearance: none;
-  height: 34px; padding: 0 30px 0 14px;
+  height: 44px; padding: 0 38px 0 16px;
   border: 1px solid var(--hair); border-radius: 999px;
-  background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1 5 5 9 1' fill='none' stroke='%231b2230' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 12px center;
+  background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='7' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%231b2230' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 15px center;
+  box-shadow: 0 1px 2px rgba(27, 34, 48, .06);
   color: var(--ink);
-  font: 500 15px/1 var(--font);
+  font: 500 16px/1 var(--font);
+  cursor: pointer; transition: border-color .15s;
 }
+html[data-theme="m06"] #mode-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+html[data-theme="m06"] #mode-select option { color: var(--ink); background: var(--card); font: 500 16px var(--font); }
+@media (hover: hover) { html[data-theme="m06"] #mode-select:hover { border-color: var(--ink-2); } }
 
 /* ---------- the ring ---------- */
 html[data-theme="m06"] body[data-mode] { --dial: min(88vw, 41dvh, 400px); }

@@ -46,6 +46,21 @@ html[data-theme="m07"] body[data-mode="cannabis"] {
   --accent-rgb: 14, 124, 86;
   --accent-deep: #0a6345;
 }
+/* bar = deep teal field, club = violet field: same weight as the blue, so the split still reads */
+html[data-theme="m07"] body[data-mode="bar"] {
+  --field: #0b6f78;
+  --field-deep: #08565d;
+  --accent: #0b6f78;
+  --accent-rgb: 11, 111, 120;
+  --accent-deep: #08565d;
+}
+html[data-theme="m07"] body[data-mode="club"] {
+  --field: #5b2fd4;
+  --field-deep: #4722b0;
+  --accent: #5b2fd4;
+  --accent-rgb: 91, 47, 212;
+  --accent-deep: #4722b0;
+}
 html[data-theme="m07"] { background: var(--paper); }
 /* body stays transparent so the field (z-index:-1, painted above the root background) shows */
 html[data-theme="m07"] body { background: transparent; color: var(--ink); }
@@ -95,18 +110,25 @@ html[data-theme="m07"] .chip-switch[aria-checked="true"] .knob { background: #ff
 html[data-theme="m07"] .chip-switch[aria-checked="true"] .knob::after { transform: translateX(14px); background: var(--field); }
 html[data-theme="m07"] .chip-switch:focus-visible { outline-color: #fff; }
 html[data-theme="m07"] .icon-btn { width: 30px; height: 34px; margin: 0 -4px 0 0; color: #fff; background: none; border: 0; }
-html[data-theme="m07"] body[data-mode="cannabis"] .icon-btn { margin-left: auto; }
+html[data-theme="m07"] body:not([data-mode="alcohol"]) .icon-btn { margin-left: auto; }
 html[data-theme="m07"] .icon-btn:focus-visible { outline-color: #fff; }
 html[data-theme="m07"] .filter-hint { position: relative; z-index: 1; margin-top: 8px; font: 500 11.5px/1.3 var(--font); font-style: normal; color: rgba(255, 255, 255, .75); text-align: right; }
 
+/* ---------- category dropdown: white pill on the colour field ---------- */
+html[data-theme="m07"] .mode-pick { gap: 5px; }
+html[data-theme="m07"] .mode-label { padding-left: 4px; font: 700 10.5px/1 var(--font); letter-spacing: .16em; text-transform: uppercase; color: rgba(255, 255, 255, .78); }
 html[data-theme="m07"] #mode-select {
   -webkit-appearance: none; appearance: none;
-  height: 40px; padding: 0 34px 0 16px;
-  border: 1.5px solid rgba(255, 255, 255, .55); border-radius: 999px;
-  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1 5 5 9 1' fill='none' stroke='%230b1026' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 14px center;
+  height: 44px; padding: 0 40px 0 16px;
+  border: 0; border-radius: 999px;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='7' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%230b1026' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 16px center;
+  box-shadow: 0 6px 18px -8px rgba(11, 16, 38, .45);
   color: var(--ink);
-  font: 600 14px/1 var(--font);
+  font: 600 16px/1 var(--font); letter-spacing: -.01em;
+  cursor: pointer;
 }
+html[data-theme="m07"] #mode-select:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+html[data-theme="m07"] #mode-select option { color: var(--ink); background: #fff; font: 500 16px var(--font); }
 
 /* ---------- the dial: white ticks, white blade + counterweight ---------- */
 html[data-theme="m07"] body[data-mode] { --dial: min(84vw, 38dvh, 400px); }
