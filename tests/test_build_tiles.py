@@ -163,12 +163,14 @@ class BuildTilesTest(unittest.TestCase):
                 with open(os.path.join(mdir, f'{key}.json')) as f:
                     els = json.load(f)['elements']
                 self.assertTrue(els)
-                self.assertEqual(els, [e for e in tiles[key] if mode in build_tiles.modes_of(e['tags'])])
+                want = [build_tiles.mode_element(e, mode) for e in tiles[key] if mode in build_tiles.modes_of(e['tags'])]
+                self.assertEqual(els, [e for e in want if e is not None])
                 by_mode.setdefault(mode, set()).update((e['type'], e['id']) for e in els)
-        # Every element is in at least one mode, and keys without mode elements are not listed.
-        self.assertEqual(set().union(*by_mode.values()), EXPECTED)
+        # Every element is in at least one mode (but the access=private bar, which no mode shows),
+        # and keys without mode elements are not listed.
+        self.assertEqual(set().union(*by_mode.values()), EXPECTED - {('node', 10)})
         self.assertEqual(by_mode['cannabis'], {('node', i) for i in (5, 6, 7, 8)})
-        self.assertEqual(by_mode['bar'], {('node', i) for i in (10, 11, 12)})
+        self.assertEqual(by_mode['bar'], {('node', i) for i in (11, 12)})
         self.assertEqual(by_mode['club'], {('node', 13)})
         self.assertEqual(by_mode['alcohol'], {('node', i) for i in (1, 2, 3, 4, 9, 14)}
                          | {('way', 200), ('way', 201), ('relation', 300)})
@@ -210,6 +212,72 @@ class BuildTilesTest(unittest.TestCase):
             extra = mine - set(modes)
             self.assertTrue(not extra or (tags.get('access') == 'private' and extra <= {'bar', 'club'}),
                             (tags, modes, mine))
+
+    def test_mode_element_tags(self):
+        el = {'type': 'node', 'id': 1, 'lat': 52.0, 'lon': 4.0, 'tags': {
+            'shop': 'supermarket', 'amenity': 'pub', 'alcohol': 'yes', 'drink:beer': 'yes', 'drink:spirits': 'no',
+            'cannabis': 'no', 'access': 'customers', 'name': 'N', 'brand': 'B', 'opening_hours': '24/7',
+            'addr:city': 'C'}}
+        common = {'name': 'N', 'opening_hours': '24/7', 'addr:city': 'C'}
+        self.assertEqual(build_tiles.mode_element(el, 'alcohol')['tags'],
+                         {'shop': 'supermarket', 'drink:spirits': 'no', **common})
+        self.assertEqual(build_tiles.mode_element(el, 'bar'), {**el, 'tags': {'amenity': 'pub', **common}})
+        ov = {'type': 'overture', 'id': 'x', 'lat': 52.0, 'lon': 4.0,
+              'tags': {'amenity': 'nightclub', 'brand': 'B', 'source': 'overture'}}
+        self.assertEqual(build_tiles.mode_element(ov, 'club')['tags'], {'amenity': 'nightclub', 'brand': 'B'})
+        self.assertIsNone(build_tiles.mode_element({**ov, 'tags': {'amenity': 'bar', 'access': 'private'}}, 'bar'))
+        self.assertIsNone(build_tiles.mode_element({**el, 'tags': {'shop': 'wine', 'alcohol': 'no'}}, 'alcohol'))
+        self.assertIsNone(build_tiles.mode_element(
+            {**el, 'tags': {'amenity': 'coffeeshop', 'cannabis:cbd': 'only'}}, 'cannabis'))
+
+    @unittest.skipUnless(shutil.which('node'), 'node not installed')
+    def test_mode_element_same_places(self):
+        """data.js toPlaces() on a per-mode tile element == on the all-mode element, in every mode/variant."""
+        import itertools
+        import random
+        axes = {
+            'shop': [None, 'alcohol', 'wine', 'beverages', 'supermarket', 'convenience', 'newsagent',
+                     'kiosk', 'deli', 'hardware', 'cannabis'],
+            'amenity': [None, 'bar', 'pub', 'biergarten', 'nightclub', 'coffeeshop', 'cafe', 'fuel'],
+            'alcohol': [None, 'no', 'yes'],
+            'drink:spirits': [None, 'yes', 'only', 'no'],
+            'drink:beer': [None, 'yes', 'no'],
+            'drink:wine': [None, 'retail'],
+            'cannabis': [None, 'yes', 'no'],
+            'cannabis:recreational': [None, 'only', 'no', 'retail'],
+            'cannabis:cbd': [None, 'only', 'yes'],
+            'access': [None, 'private', 'yes'],
+            'name': [None, 'N'],
+            'brand': [None, 'B'],
+            'source': [None, 'overture', 'other'],
+        }
+        rnd = random.Random(1)
+        combos = rnd.sample(list(itertools.product(*axes.values())), 6000)
+        pts = [(52.37, 4.9), (51.5, -0.12), (52.52, 13.4)]  # NL, UK, DE
+        cases = []
+        for i, vals in enumerate(combos):
+            tags = {k: v for k, v in zip(axes, vals) if v is not None}
+            tags.update({'opening_hours': 'Mo-Su 10:00-20:00', 'addr:street': 'S', 'addr:city': 'C'})
+            if not build_tiles.included(tags):
+                continue
+            lat, lon = pts[i % 3]
+            el = {'type': rnd.choice(['node', 'overture']), 'id': i, 'lat': lat + 0.001, 'lon': lon, 'tags': tags}
+            for mode in build_tiles.modes_of(tags):
+                cases.append([mode, lat, lon, el, build_tiles.mode_element(el, mode)])
+        script = (
+            "import('./data.js').then(({ toPlaces }) => {"
+            " const cases = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+            " const run = (els, mode, lat, lon, spiritsOnly) => JSON.stringify("
+            "   toPlaces(els, { lat, lon, mode, spiritsOnly, now: new Date(0) }));"
+            " const bad = cases.filter(([mode, lat, lon, el, slim]) => [false, true].some((s) =>"
+            "   run([el], mode, lat, lon, s) !== run(slim ? [slim] : [], mode, lat, lon, s)));"
+            " console.log(JSON.stringify({ n: cases.length, bad: bad.slice(0, 5) }));"
+            "});")
+        res = subprocess.run(['node', '-e', script], input=json.dumps(cases), cwd=ROOT,
+                             capture_output=True, text=True, check=True)
+        out = json.loads(res.stdout)
+        self.assertGreater(out['n'], 1000)
+        self.assertEqual(out['bad'], [])
 
     def test_mode_tiles_replace_stale(self):
         out = os.path.join(self.tmp, 't')

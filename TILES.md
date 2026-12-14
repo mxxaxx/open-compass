@@ -49,7 +49,15 @@ GitHub Pages. The app reads tiles first; Overpass is only a fallback.
 - Per-mode tiles `tiles/<mode>/<key>.json` (same `{elements:[...]}` shape), written next to the all-mode
   tiles by `write_mode_tiles()`: only the elements that mode's client filter can select in any variant
   (`modes_of()`; alcohol = every alcohol rule incl. UK small shops and any shop with drink:spirits;
-  cannabis; bar = bar/pub/biergarten; club = nightclub; `access=private` kept as in all-mode tiles).
+  cannabis; bar = bar/pub/biergarten; club = nightclub). `mode_element()` then slims each element to
+  what data.js reads in that mode: elements matchesMode() always rejects there are left out
+  (alcohol=no; cannabis:recreational=no / cannabis:cbd=only; access=private bars/clubs), and tags keep
+  only name, opening_hours, address, brand (only without a name), `source` (only if != type) plus the
+  mode's own keys (alcohol: shop, drink:spirits, drink:beer/wine on UK small shops, amenity=fuel|coffeeshop,
+  cannabis yes-values; cannabis: the yes-values of shop/amenity/cannabis/cannabis:recreational; bar/club:
+  amenity). Search results are identical (tests/test_build_tiles.py test_mode_element_same_places).
+  Synthetic 267k-element NL+UK+DE set: per-mode tiles 48.3 → 44.7 MB raw (gzip alcohol 4.46 → 4.28 MB,
+  bar 4.00 → 3.84, club 0.81 → 0.77, cannabis 0.13 → 0.12); real OSM tags are richer, so likely more.
   A mode's tile exists only if it has an element; `meta.modes[mode]` lists those keys. data.js loads
   the per-mode tiles when meta advertises the mode, falls back to the all-mode tile if a per-mode file
   can't be loaded, and `prefetch(lat, lon, mode)` warms the mode's tiles. All-mode tiles stay for

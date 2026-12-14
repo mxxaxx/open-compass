@@ -9,9 +9,11 @@ but any .osm / .osm.pbf file works. Relations are resolved from their member way
 the input must contain the referenced ways and nodes (tags-filter keeps them by default).
 """
 import argparse
+import functools
 import json
 import math
 import os
+import re
 import shutil
 import sys
 from collections import Counter, defaultdict
@@ -233,17 +235,24 @@ def point_of(el):
     return el['center']['lat'], el['center']['lon']
 
 
+_WORD_RE = re.compile(r'[^\W_]+')  # runs of str.isalnum() characters
+
+
+@functools.lru_cache(maxsize=1 << 16)
+def _value_tokens(v):
+    v = v.split('|')[0].lower().replace('&', ' ')
+    words = _WORD_RE.findall(v)
+    kept = frozenset(w for w in words if w not in NAME_STOPWORDS and len(w) > 1)
+    return kept or frozenset(words)
+
+
 def name_tokens(tags):
     """Normalised name/brand tokens for duplicate matching ('Gall & Gall | Den Haag | X 1' -> {'gall'})."""
     toks = set()
     for key in ('name', 'brand'):
         v = tags.get(key)
-        if not v:
-            continue
-        v = v.split('|')[0].lower().replace('&', ' ')
-        words = ''.join(ch if ch.isalnum() else ' ' for ch in v).split()
-        kept = {w for w in words if w not in NAME_STOPWORDS and len(w) > 1}
-        toks |= kept or set(words)
+        if v:
+            toks |= _value_tokens(v)
     return toks
 
 
@@ -371,6 +380,76 @@ def modes_of(tags):
     return modes
 
 
+# Per-mode tiles carry only the tags (and values) that data.js reads for that mode, and leave out
+# elements its matchesMode() always rejects there, so search results are identical to the
+# all-mode tiles (tests/data.test.mjs compares them). Old cached apps never read per-mode tiles:
+# those arrived with this data.js. Common to every mode: name (brand only as its fallback),
+# opening_hours, the address and `source` (only when it differs from the element type).
+COMMON_TAGS = ('name', 'opening_hours', 'addr:street', 'addr:housenumber', 'addr:city')
+
+
+def _alcohol_tags(t):
+    """Alcohol mode: matchesQuery/matchesMode, sellsSpirits, the NL fuel rule and kindOf()."""
+    if t.get('alcohol') == 'no':
+        return None  # matchesMode drops it
+    out = {'shop': t['shop']}
+    if 'drink:spirits' in t:
+        out['drink:spirits'] = t['drink:spirits']
+    if t['shop'] in UK_SMALL_SHOPS:
+        for k in ('drink:beer', 'drink:wine'):
+            if k in t:
+                out[k] = t[k]
+    if t.get('amenity') in ('fuel', 'coffeeshop'):  # NL fuel rule / kindOf 'Coffeeshop'
+        out['amenity'] = t['amenity']
+    if t.get('cannabis') in CANNABIS_YES:  # kindOf 'Coffeeshop'
+        out['cannabis'] = t['cannabis']
+    if t.get('cannabis:recreational') in CANNABIS_REC_YES:
+        out['cannabis:recreational'] = t['cannabis:recreational']
+    return out
+
+
+def _cannabis_tags(t):
+    """Cannabis mode: only the tags that make isCannabisShop() true (kind is always 'Coffeeshop')."""
+    if t.get('cannabis:recreational') == 'no' or t.get('cannabis:cbd') == 'only':
+        return None  # matchesMode drops it
+    out = {}
+    if t.get('shop') == 'cannabis':
+        out['shop'] = 'cannabis'
+    if t.get('amenity') == 'coffeeshop':
+        out['amenity'] = 'coffeeshop'
+    if t.get('cannabis') in CANNABIS_YES:
+        out['cannabis'] = t['cannabis']
+    if t.get('cannabis:recreational') in CANNABIS_REC_YES:
+        out['cannabis:recreational'] = t['cannabis:recreational']
+    return out
+
+
+def _venue_tags(t):
+    """Bar / club modes: amenity only (kindOf uses it); access=private is never shown."""
+    if t.get('access') == 'private':
+        return None
+    return {'amenity': t['amenity']}
+
+
+MODE_TAGS = {'alcohol': _alcohol_tags, 'cannabis': _cannabis_tags, 'bar': _venue_tags, 'club': _venue_tags}
+
+
+def mode_element(el, mode):
+    """`el` (a tile element) slimmed for tiles/<mode>/, or None if that mode never shows it."""
+    t = el['tags']
+    tags = MODE_TAGS[mode](t)
+    if tags is None:
+        return None
+    for k in COMMON_TAGS:
+        if k in t:
+            tags[k] = t[k]
+    if 'brand' in t and not t.get('name'):  # data.js: name || brand || kind
+        tags['brand'] = t['brand']
+    if 'source' in t and t['source'] != el['type']:  # data.js: source || type
+        tags['source'] = t['source']
+    return {**el, 'tags': tags}
+
+
 def write_mode_tiles(tiles, out_dir):
     """Write tiles/<mode>/<key>.json next to the all-mode tiles (`tiles`: key -> sorted elements).
 
@@ -381,7 +460,9 @@ def write_mode_tiles(tiles, out_dir):
     for key, els in tiles.items():
         for el in els:
             for m in modes_of(el['tags']):
-                per_mode[m][key].append(el)
+                slim = mode_element(el, m)
+                if slim is not None:
+                    per_mode[m][key].append(slim)
     total_bytes = 0
     for m, mtiles in per_mode.items():
         mdir = os.path.join(out_dir, m)
