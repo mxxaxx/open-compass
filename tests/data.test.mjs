@@ -1051,3 +1051,8 @@ await test('MODES exported', () => {
 });
 
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
+
+await test('open-ended "Mo-Su,PH 00:00+" does not hang and counts as open', async () => {
+  const r = evaluateHours('Mo-Su,PH 00:00+', 53.48, -2.24, new Date('2026-12-14T19:30:00Z'));
+  assert.equal(r.known, true); assert.equal(r.open, true); assert.equal(r.closesAt, null);
+});

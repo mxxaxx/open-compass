@@ -13,6 +13,7 @@ export const RADII = [1500, 5000, 15000, 40000];
 export const CACHE_TTL_MS = 5 * 60 * 1000;
 export const DEADLINE_MS = 45000; // overall budget for one findOpenPlaces call
 export const COOLDOWN_MS = 30000; // skip an endpoint this long after a 429/504
+const NEXT_CHANGE_LIMIT_MS = 8 * 24 * 3600 * 1000; // a week + a day: 24/7-like rules have no change
 const REQUEST_TIMEOUT_MS = 30000;
 const FRIENDLY_ERROR = "Couldn't reach the map data server. Try again in a moment.";
 
@@ -571,7 +572,9 @@ function hoursAt(value, lat, lon, now, country) {
       const open = !!oh.getState(now);
       let closesAt = null;
       if (open) {
-        const next = oh.getNextChange(now);
+        // Always bound the search: open-ended rules like "Mo-Su,PH 00:00+" make an unbounded
+        // getNextChange loop forever (froze the page in Manchester, 2026-12-14).
+        const next = oh.getNextChange(now, new Date(now.getTime() + NEXT_CHANGE_LIMIT_MS));
         if (next instanceof Date && !isNaN(next)) closesAt = next;
       }
       r = { known: true, open, closesAt };
