@@ -1,0 +1,58 @@
+name: deploy-app
+
+# Fast deploy (~1 min): publishes the app files right away and reuses the map tiles that are live now.
+# The slower `deploy` / `quick-tiles` workflows rebuild the tiles and overwrite this when they finish.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-app
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble site with live tiles
+        run: |
+          rsync -a --delete \
+            --exclude '.git' --exclude '.github' --exclude 'tests' --exclude 'scripts' \
+            --exclude 'node_modules' --exclude '_site' --exclude '*.md' \
+            ./ _site/
+          touch _site/.nojekyll
+          live="https://mxxaxx.github.io/open-compass/tiles"
+          if curl -fsS "$live/meta.json" -o /tmp/meta.json; then
+            mkdir -p _site/tiles
+            python3 -c "import json;print('\n'.join(json.load(open('/tmp/meta.json'))['tiles']))" \
+              | xargs -P 16 -I{} curl -fsS --retry 2 "$live/{}.json" -o "_site/tiles/{}.json"
+            cp /tmp/meta.json _site/tiles/meta.json
+            echo "Reused $(ls _site/tiles | wc -l) live tile files"
+          else
+            echo "::warning::No live tiles; deploying without tiles (app falls back to Overpass)."
+          fi
+          du -sh _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

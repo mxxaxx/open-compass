@@ -817,8 +817,8 @@ body:not([data-mode="alcohol"]) .filters { display:none; }
 .icon-btn { width:34px; height:34px; border:0; background:none; color:var(--brass); margin-left:-6px; }
 body:not([data-mode="alcohol"]) .icon-btn { margin-left:auto; }
 .filter-hint { margin:6px 0 0; font-family:var(--serif); font-style:italic; font-size:12px; color:var(--muted); text-align:left; }
-body[data-mode] { --dial: min(82vw, 39dvh, 400px); }
-body[data-mode="alcohol"][data-spirits-hint] { --dial: min(82vw, 36dvh, 400px); }
+body[data-mode] { --dial: min(92vw, 44dvh, 460px); }
+body[data-mode="alcohol"][data-spirits-hint] { --dial: min(92vw, 41dvh, 460px); }
 .stage, body[data-mode="alcohol"] .stage { padding-top:2.6dvh; }
 
 /* ---- the instrument: brass bezel, compass rose, engraved letters ---- */
@@ -912,7 +912,7 @@ details.foot summary::-webkit-details-marker { display:none; }
 .foot-body { display:flex; flex-wrap:wrap; column-gap:14px; padding-top:6px; font-size:11px; color:var(--muted); }
 
 @media (max-height: 700px) {
-  body[data-mode] { --dial: min(72vw, 33dvh, 400px); }
+  body[data-mode] { --dial: min(84vw, 38dvh, 440px); }
   .distance { font-size:64px; }
   .title { font-size:32px; }
 }
