@@ -50,6 +50,8 @@ OSM = '\n'.join([
     node(11, 51.52, -0.11, amenity='pub', name='The Crown'),
     node(12, 52.33, 4.53, amenity='biergarten'),
     node(13, 52.34, 4.54, amenity='nightclub', name='Club'),
+    node(14, 52.1234567, -1.7654321, shop='alcohol', addr__street='High St', addr__housenumber='1',
+         addr__postcode='SW1A 1AA', addr__city='Town'),                      # rounding; postcode dropped
     # excluded nodes
     node(20, 52.0, 4.0, shop='supermarket', alcohol='no'),
     node(21, 52.0, 4.0, shop='newsagent'),
@@ -81,7 +83,7 @@ OSM = '\n'.join([
     '</osm>',
 ])
 
-EXPECTED = {('node', i) for i in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)} | {('way', 200), ('way', 201), ('relation', 300)}
+EXPECTED = {('node', i) for i in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14)} | {('way', 200), ('way', 201), ('relation', 300)}
 
 
 class BuildTilesTest(unittest.TestCase):
@@ -125,19 +127,37 @@ class BuildTilesTest(unittest.TestCase):
         self.assertEqual(n10['tags'], {'amenity': 'bar', 'name': 'Bar', 'opening_hours': 'Fr-Sa 22:00-05:00',
                                        'access': 'private'})  # access kept, wifi dropped
         self.assertEqual(els[('node', 13)][1]['tags'], {'amenity': 'nightclub', 'name': 'Club'})
+        k, n14 = els[('node', 14)]
+        self.assertEqual((n14['lat'], n14['lon']), (52.12346, -1.76543))  # 5 decimals
+        self.assertEqual(n14['tags'], {'shop': 'alcohol', 'addr:street': 'High St', 'addr:housenumber': '1',
+                                       'addr:city': 'Town'})  # addr:postcode is not used by the client
+        self.assertEqual(k, '208_-8')
+        # ways/relations: center as top-level lat/lon (read by every data.js version's coordsOf)
         k, w = els[('way', 200)]
-        self.assertEqual(w['center'], {'lat': 52.5, 'lon': 4.5})
-        self.assertNotIn('lat', w)
+        self.assertEqual(w, {'type': 'way', 'id': 200, 'lat': 52.5, 'lon': 4.5,
+                             'tags': {'shop': 'supermarket', 'name': 'AH'}})
         self.assertEqual(k, '210_18')
         k, w = els[('way', 201)]
-        self.assertEqual(w['center'], {'lat': 51.0, 'lon': -1.0})
+        self.assertEqual((w['lat'], w['lon']), (51.0, -1.0))
+        self.assertNotIn('center', w)
         self.assertEqual(k, '204_-4')
         k, r = els[('relation', 300)]
-        self.assertEqual(r['center'], {'lat': 53.05, 'lon': 6.05})
+        self.assertEqual((r['lat'], r['lon']), (53.05, 6.05))
         self.assertEqual(r['tags'], {'shop': 'alcohol', 'name': 'Big'})  # 'type' dropped
         # minified
         with open(os.path.join(self.out, '209_19.json')) as f:
             self.assertNotIn(' ', f.read().replace('Slijterij', ''))
+
+    def test_tile_element_compat(self):
+        # Old-style collected element (center object, 6+ decimals, postcode) -> compact tile form.
+        el = {'type': 'way', 'id': 7, 'center': {'lat': 52.2499996, 'lon': -0.1234561},
+              'tags': {'shop': 'wine', 'addr:postcode': '1234 AB', 'addr:city': 'X'}}
+        self.assertEqual(build_tiles.tile_element(el), {
+            'type': 'way', 'id': 7, 'lat': 52.25, 'lon': -0.12346, 'tags': {'shop': 'wine', 'addr:city': 'X'}})
+        # The tile is chosen from the rounded point, so the point is always inside its tile.
+        out = os.path.join(self.tmp, 't')
+        build_tiles.write_tiles({('way', 7): el}, out)
+        self.assertEqual(sorted(os.listdir(out)), ['209_-1.json', 'meta.json'])
 
     def test_osm_xml(self):
         os.makedirs(self.out)

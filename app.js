@@ -295,8 +295,13 @@ function esc(s) {
 }
 
 // ---------------------------------------------------------------- places
+// What recomputePlaces last aimed: watchPosition often repeats an identical fix while the user
+// stands still, and re-aiming then would only re-render and wake the compass loop for nothing.
+let aimed = { places: null, lat: NaN, lon: NaN };
+
 function recomputePlaces() {
   if (!S.pos) return;
+  aimed = { places: S.places, lat: S.pos.lat, lon: S.pos.lon };
   for (const p of S.places) {
     p.distance = haversine(S.pos.lat, S.pos.lon, p.lat, p.lon);
     p.bearing = bearing(S.pos.lat, S.pos.lon, p.lat, p.lon);
@@ -489,7 +494,8 @@ function onPosition(p) {
   if (S.improveTimer) { clearTimeout(S.improveTimer); S.improveTimer = null; }
   if (!hadPos || needsRefetch()) renderSpirits(); // country may have changed
   // Re-aim at the current places from the new fix right away (also the saved ones from last launch).
-  if (S.places.length && body.dataset.state === 'result') { recomputePlaces(); renderResult(); }
+  const sameAim = aimed.places === S.places && aimed.lat === S.pos.lat && aimed.lon === S.pos.lon;
+  if (S.places.length && body.dataset.state === 'result' && !sameAim) { recomputePlaces(); renderResult(); }
   if (needsRefetch()) refetchNow();
 }
 

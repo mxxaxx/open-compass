@@ -80,6 +80,21 @@ test('filter: no glitch on antipodal target, survives bad input', () => {
   assert.equal(f.update(null, 16), f.value);
 });
 
+test('filter: error() after update() matches a fresh computation; settles exactly on a fixed target', () => {
+  const f = createAngleFilter(); f.reset(10);
+  const fresh = (target) => { const g = createAngleFilter(); g.reset(f.value); return g.error(target); };
+  for (let i = 0; i < 40; i++) {
+    f.update(200, 16.7);
+    assert.ok(Math.abs(f.error(200) - fresh(200)) < 1e-6, `cached error ${f.error(200)} vs ${fresh(200)}`);
+    assert.ok(Math.abs(f.error(30) - fresh(30)) < 1e-6, 'other targets are not served from the cache');
+  }
+  for (let i = 0; i < 1000; i++) f.update(200, 16.7);
+  assert.equal(f.error(200), 0);
+  near(f.value, 200, 1e-9);
+  f.reset(5);
+  assert.ok(f.error(200) > 100, 'reset() invalidates the cached error');
+});
+
 test('dead-band', () => {
   assert.equal(shouldWrite(0.1), false);
   assert.equal(shouldWrite(-0.29), false);

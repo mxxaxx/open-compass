@@ -16,6 +16,8 @@ GitHub Pages. The app reads tiles first; Overpass is only a fallback.
   https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf (Great Britain + Northern Ireland).
   PBFs persist in actions/cache across days and are updated with Geofabrik daily diffs via `pyosmium-up-to-date`
   (~10-30 MB/day); a full download happens only when nothing is cached or the update fails.
+  The `osmium tags-filter` output is cached per extract version (replication sequence numbers), so later runs
+  on the same OSM data skip the filter step; doc/test-only pushes don't trigger a rebuild at all.
 
 ## Tile layout (under the site root, relative paths)
 - `tiles/meta.json`:
@@ -23,10 +25,20 @@ GitHub Pages. The app reads tiles first; Overpass is only a fallback.
 - Tile key: `${Math.floor(lat / 0.25)}_${Math.floor(lon / 0.25)}` (integers, may be negative, e.g. `205_-1`).
 - `tiles/<key>.json`: `{ "elements": [ ... ] }` in Overpass JSON shape so data.js can reuse its code:
   - node: `{ "type":"node", "id":123, "lat":52.1, "lon":4.3, "tags":{...} }`
-  - way/relation: `{ "type":"way", "id":456, "center":{"lat":..,"lon":..}, "tags":{...} }`
-  - coordinates rounded to 6 decimals; an element goes in the tile containing its (center) point.
+  - way/relation: `{ "type":"way", "id":456, "lat":52.1, "lon":4.3, "tags":{...} }` — the center point as
+    top-level lat/lon (data.js `coordsOf()` reads top-level lat/lon first, `center` second, in every version;
+    tiles built before Dec 2026 use `"center":{"lat":..,"lon":..}` and are still read).
+  - coordinates rounded to 5 decimals (~1.1 m; older tiles: 6); an element goes in the tile containing its
+    (rounded) point.
 - Tags kept (drop all others): name, brand, shop, amenity, opening_hours, alcohol, drink:spirits, drink:beer,
-  drink:wine, cannabis, cannabis:recreational, cannabis:cbd, access, addr:street, addr:housenumber, addr:postcode, addr:city.
+  drink:wine, cannabis, cannabis:recreational, cannabis:cbd, access, addr:street, addr:housenumber, addr:city.
+  (addr:postcode is neither filtered on nor shown by the client, so it is not written; older tiles have it.)
+- Format compatibility: a cached old app can meet new tiles and vice versa, so tile changes must stay readable
+  by every released data.js (same `{elements:[...]}` shape, `version: 1` meta). A per-tile string table /
+  columnar encoding was measured (synthetic 61k-element NL+UK set): raw -53% but gzip only -3% vs the
+  current format, so it isn't worth breaking old clients for. Grid: 0.25° kept; 0.125° would cut the
+  first-search download (~16 → ~8 KB gzip) but quadruple meta.json (~1.9 → ~7.5 KB gzip, on the critical
+  path every session) and file count, and the 15/40 km steps need 14/67 requests instead of 6/21.
 - Inclusion (union of every Overpass filter data.js uses, so the client can filter per mode):
   - shop ∈ {alcohol, wine, beverages, supermarket, convenience} and alcohol != no
   - shop ∈ {newsagent, kiosk, deli} with any of drink:beer|drink:wine|drink:spirits ∈ {yes, retail}

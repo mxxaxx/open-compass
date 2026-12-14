@@ -29,9 +29,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: scripts/requirements.txt
       - name: Install osmium
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends osmium-tool
           pip install -r scripts/requirements.txt
       - name: Download region
         run: |

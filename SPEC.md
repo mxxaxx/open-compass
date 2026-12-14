@@ -15,7 +15,7 @@ Two modes the user switches between (segmented toggle at top):
 - `app.js` — UI controller: mode toggle, geolocation, heading sensor, arrow rotation, rendering. (UI worker)
 - `geo.js` — `haversine(lat1, lon1, lat2, lon2) -> metres`, `bearing(lat1, lon1, lat2, lon2) -> degrees 0..360 from true north`, `formatDistance(m) -> "350 m" | "1.2 km"`. (data worker)
 - `data.js` — data layer. (data worker)
-- `vendor/opening_hours.mjs` — self-contained ESM bundle of npm `opening_hours` (+ suncalc, i18next bundled in). (data worker)
+- `vendor/opening_hours.mjs` — self-contained minified ESM bundle of npm `opening_hours` (+ suncalc), holiday data trimmed to NL/GB/BE/DE/IE; regenerate with `node scripts/build_vendor.mjs`. (data worker)
 - `manifest.webmanifest`, `sw.js`, `icons/` (PWA worker)
 
 ## data.js contract

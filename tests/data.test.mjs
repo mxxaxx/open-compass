@@ -640,6 +640,35 @@ await test('tiles: used first, Overpass not called; same places as Overpass path
   assert.deepEqual(ov.places.map((p) => p.id), res.places.map((p) => p.id));
 });
 
+await test('tiles: compact format (top-level lat/lon for ways, 5 decimals, no postcode) = old format', async () => {
+  // build_tiles.py tile_element(): what every app version must read the same as the old format.
+  const r5 = (x) => Math.round(x * 1e5) / 1e5;
+  const compact = (e) => {
+    const c = e.center || e;
+    const { 'addr:postcode': _pc, ...tags } = e.tags || {};
+    return { type: e.type, id: e.id, lat: r5(c.lat), lon: r5(c.lon), tags };
+  };
+  const old = overpassFixture();
+  assert.ok(old.some((e) => e.center), 'fixture has a center-style element');
+  const results = [];
+  for (const elements of [old, old.map(compact)]) {
+    for (const mode of ['alcohol', 'cannabis']) {
+      reset();
+      tileServer = serveTiles(elements);
+      const res = await findOpenPlaces({ ...AMS, mode, now: WED_20 });
+      assert.equal(res.source, 'tiles');
+      assert.equal(calls.length, 0);
+      results.push(res.places.map((p) => ({ ...p, lat: undefined, lon: undefined, distance: undefined, bearing: undefined, d: p.distance })));
+    }
+  }
+  for (let i = 0; i < 2; i++) {
+    const [a, b] = [results[i], results[i + 2]];
+    assert.deepEqual(b.map((p) => ({ ...p, d: 0 })), a.map((p) => ({ ...p, d: 0 })));
+    a.forEach((p, j) => assert.ok(Math.abs(p.d - b[j].d) < 1.5, `${p.id}: ${p.d} vs ${b[j].d}`)); // 5 dp ~ 1.1 m
+  }
+  assert.ok(results[0].length > 0 && results[1].length > 0);
+});
+
 await test('tiles: radius filter across tile borders', async () => {
   reset();
   const U = { lat: 52.26, lon: 4.8926 }; // tile 209_19, 1.1 km north of the 208/209 border
@@ -806,6 +835,38 @@ await test('prefetch: warms meta + first-radius tiles, findOpenPlaces reuses the
   assert.equal(res.source, 'tiles');
   assert.equal(tileCalls.length, before); // nothing fetched twice
   prefetch(NaN, NaN); // never throws
+});
+
+await test('tiles: radius cut matches haversine exactly (bbox prefilter never drops a place)', async () => {
+  reset();
+  // Deterministic points scattered 1.3-1.7 km around Dam square, all open: exactly those within 1500 m count.
+  const els = [];
+  for (let i = 0; i < 400; i++) {
+    const a = (i * 137.508) * Math.PI / 180;
+    const r = 1300 + ((i * 7919) % 400);
+    els.push({ type: 'node', id: 9000 + i, ...off(r * Math.cos(a), r * Math.sin(a)), tags: { shop: 'supermarket', opening_hours: '24/7' } });
+  }
+  tileServer = serveTiles(els);
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 });
+  assert.equal(res.source, 'tiles');
+  assert.equal(res.radiusUsed, 1500);
+  const want = els.filter((e) => haversine(AMS.lat, AMS.lon, e.lat, e.lon) <= 1500).map((e) => `node/${e.id}`);
+  assert.ok(want.length > 50 && want.length < 400, want.length);
+  assert.deepEqual(res.places.map((p) => p.id).sort(), want.sort());
+  // Same tiles, other filter (cached separately per mode/variant).
+  const can = await findOpenPlaces({ ...AMS, mode: 'cannabis', now: WED_20 });
+  assert.deepEqual(can.places, []);
+});
+
+await test('hoursKey: region part unchanged (NL / UK nations / border guesses)', () => {
+  assert.equal(hoursKey('24/7', 52.37, 4.89), 'nl||24/7');
+  assert.equal(hoursKey('24/7', 51.5, -0.12), 'gb|England|24/7');
+  assert.equal(hoursKey('24/7', 55.95, -3.19), 'gb|Scotland|24/7');
+  assert.equal(hoursKey('24/7', 54.6, -5.93), 'gb|Northern Ireland|24/7');
+  assert.equal(hoursKey('24/7', 50.85, 4.35), 'be||24/7'); // Brussels
+  assert.equal(hoursKey('24/7', 50.94, 6.96), 'de||24/7'); // Cologne
+  assert.equal(hoursKey('24/7', 53.35, -6.26), 'ie||24/7'); // Dublin
+  assert.equal(hoursKey('sunrise-sunset', 52.37, 4.89), 'nl||sunrise-sunset|52.35,4.90');
 });
 
 await test('opening hours memo: shared strings parsed once per region, results identical', () => {
