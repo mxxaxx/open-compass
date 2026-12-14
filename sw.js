@@ -1,5 +1,5 @@
 /* Open Compass service worker */
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = `open-compass-${VERSION}`;
 
 const SHELL = [

@@ -197,6 +197,13 @@ async function postOverpass(url, query, signal) {
   }
 }
 
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => { clearTimeout(t); reject(abortError()); }, { once: true });
+  });
+}
+
 function endpointOrder() {
   const n = OVERPASS_ENDPOINTS.length;
   const order = Array.from({ length: n }, (_, i) => (preferredEndpoint + i) % n);
@@ -212,6 +219,9 @@ async function fetchElements(mode, variant, lat, lon, radius, signal) {
 
   const query = buildQuery(mode, lat, lon, radius, { variant });
   let lastErr;
+  // Public Overpass servers are often overloaded; make a few passes with short pauses.
+  for (let pass = 0; pass < 3; pass++) {
+  if (pass > 0) await sleep(1500 * pass, signal);
   for (const idx of endpointOrder()) {
     if (signal?.aborted) throw abortError();
     try {
@@ -223,9 +233,10 @@ async function fetchElements(mode, variant, lat, lon, radius, signal) {
       return elements;
     } catch (err) {
       if (signal?.aborted) throw abortError();
-      if (err && (err.status === 429 || err.status === 504)) cooling.set(idx, Date.now() + COOLDOWN_MS);
+      if (err && (err.status === 429 || err.status === 502 || err.status === 503)) cooling.set(idx, Date.now() + COOLDOWN_MS);
       lastErr = err;
     }
+  }
   }
   const e = new Error(FRIENDLY_ERROR);
   e.cause = lastErr;

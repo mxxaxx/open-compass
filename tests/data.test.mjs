@@ -357,7 +357,7 @@ await test('all endpoints fail -> friendly error', async () => {
   reset();
   responder = () => 504;
   await assert.rejects(findOpenPlaces({ ...AMS, mode: 'alcohol', now: WED_20 }), /Couldn't reach the map data server/);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 9); // 3 passes x 3 endpoints
 });
 
 await test('abort signal respected', async () => {
