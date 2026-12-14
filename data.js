@@ -356,12 +356,25 @@ function endpointOrder() {
   return ready.length ? ready : order;
 }
 
-async function fetchElements(mode, variant, lat, lon, radius, signal) {
-  const key = cacheKey(mode, variant, lat, lon, radius);
+function fetchElements(mode, variant, lat, lon, radius, signal) {
+  return queryOverpass(cacheKey(mode, variant, lat, lon, radius), buildQuery(mode, lat, lon, radius, { variant }), signal);
+}
+
+/**
+ * Overpass QL for `boxes` ([s, w, n, e] each) with the (mode, variant) filters of a < 40 km
+ * query — the tile filter mirror (matchesQuery), so results stand in for missing tiles.
+ */
+function buildBoxQuery(mode, variant, boxes) {
+  const parts = [];
+  for (const f of filtersFor(mode, 0, variant)) for (const b of boxes) parts.push(`  nwr${f}(${b.join(',')});`);
+  return `[out:json][timeout:25];\n(\n${parts.join('\n')}\n);\nout center tags qt;`;
+}
+
+/** POST `query` (cached under `key`), trying endpoints one at a time — never in parallel. */
+async function queryOverpass(key, query, signal) {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.time < CACHE_TTL_MS) return hit.elements;
 
-  const query = buildQuery(mode, lat, lon, radius, { variant });
   let lastErr;
   // Public Overpass servers are often overloaded; make a few passes with short pauses.
   for (let pass = 0; pass < 3; pass++) {
@@ -555,9 +568,7 @@ function loadTile(meta, key, mode) {
 
 /** Tile keys (listed in meta) whose cells intersect the bbox of a circle of `radius` m. */
 export function tileKeysFor(lat, lon, radius, tileSize = 0.25, listed = null) {
-  const dLat = radius / 111320;
-  const maxAbsLat = Math.min(89.9, Math.abs(lat) + dLat);
-  const dLon = Math.min(180, radius / (111320 * Math.cos((maxAbsLat * Math.PI) / 180)));
+  const [dLat, dLon] = circleBox(lat, radius);
   const y0 = Math.floor((lat - dLat) / tileSize);
   const y1 = Math.floor((lat + dLat) / tileSize);
   const x0 = Math.floor((lon - dLon) / tileSize);
@@ -599,9 +610,95 @@ function matchingInTile(elements, mode, variant) {
   return m;
 }
 
-async function tileElements(meta, mode, variant, lat, lon, radius, signal) {
-  const keys = tileKeysFor(lat, lon, radius, meta.tileSize, listedKeys(meta, mode));
-  const tiles = await withSignal(Promise.all(keys.map((k) => loadTile(meta, k, mode))), signal);
+/** Circle bbox half-sizes in degrees (as tileKeysFor). */
+function circleBox(lat, radius) {
+  const dLat = radius / 111320;
+  const maxAbsLat = Math.min(89.9, Math.abs(lat) + dLat);
+  return [dLat, Math.min(180, radius / (111320 * Math.cos((maxAbsLat * Math.PI) / 180)))];
+}
+
+/**
+ * tileKeysFor, minus the bbox-corner cells the circle doesn't reach (their elements would all
+ * fail the haversine test), nearest first so the tiles that matter most start downloading first.
+ */
+function nearTileKeys(meta, mode, lat, lon, radius) {
+  const ts = meta.tileSize;
+  const out = [];
+  for (const k of tileKeysFor(lat, lon, radius, ts, listedKeys(meta, mode))) {
+    const i = k.indexOf('_');
+    const y = Number(k.slice(0, i)) * ts;
+    const x = Number(k.slice(i + 1)) * ts;
+    // Distance to the cell's closest point (clamped lat/lon); padded, so never too strict.
+    const d = haversine(lat, lon, Math.min(Math.max(lat, y), y + ts), Math.min(Math.max(lon, x), x + ts));
+    if (d <= radius * 1.01 + 50) out.push([d, k]);
+  }
+  return out.sort((a, b) => a[0] - b[0]).map((e) => e[1]);
+}
+
+/**
+ * Stand-in for tiles that failed to load: their cells' elements from one Overpass bbox query
+ * (cached), keeping exactly those a tile of those cells would hold. The first radius step asks
+ * only for the part of the cells inside the circle's bbox (small, fast); wider steps ask for
+ * whole cells, so the remaining steps (and nearby searches) reuse that one answer.
+ */
+async function overpassCells(meta, mode, variant, keys, lat, lon, radius, signal) {
+  const ts = meta.tileSize;
+  const whole = radius > RADII[0];
+  const [dLat, dLon] = whole ? [90, 180] : circleBox(lat, radius);
+  const pad = 1e-4; // tile coordinates are rounded to 5 decimals; the key filter below is exact
+  const r5 = (v, f) => f(v * 1e5) / 1e5;
+  const boxes = keys.map((k) => {
+    const i = k.indexOf('_');
+    const y = Number(k.slice(0, i)) * ts;
+    const x = Number(k.slice(i + 1)) * ts;
+    return [
+      r5(Math.max(y, lat - dLat) - pad, Math.floor), r5(Math.max(x, lon - dLon) - pad, Math.floor),
+      r5(Math.min(y + ts, lat + dLat) + pad, Math.ceil), r5(Math.min(x + ts, lon + dLon) + pad, Math.ceil),
+    ];
+  });
+  const want = new Set(keys);
+  const cellOf = (el) => {
+    const c = el && coordsOf(el);
+    if (!c) return null;
+    return `${Math.floor(Math.round(c[0] * 1e5) / 1e5 / ts)}_${Math.floor(Math.round(c[1] * 1e5) / 1e5 / ts)}`;
+  };
+  if (!whole) {
+    const els = await queryOverpass(`box|${mode}|${variant}|${boxes.join('|')}`, buildBoxQuery(mode, variant, boxes), signal);
+    return els.filter((el) => want.has(cellOf(el)));
+  }
+  // Whole cells: cached per cell; the missing ones in one request.
+  const id = (k) => `cell|${meta.generated}|${mode}|${variant}|${ts}|${k}`;
+  const fresh = (k) => { const h = cache.get(id(k)); return h && Date.now() - h.time < CACHE_TTL_MS; };
+  const missing = keys.filter((k) => !fresh(k));
+  let by = null;
+  if (missing.length) {
+    const mb = missing.map((k) => boxes[keys.indexOf(k)]);
+    const els = await queryOverpass(`box|${mode}|${variant}|${mb.join('|')}`, buildBoxQuery(mode, variant, mb), signal);
+    by = new Map(missing.map((k) => [k, []]));
+    for (const el of els) by.get(cellOf(el))?.push(el);
+    for (const [k, v] of by) cache.set(id(k), { time: Date.now(), elements: v });
+    while (cache.size > 40) cache.delete(cache.keys().next().value);
+  }
+  return keys.flatMap((k) => (missing.includes(k) ? by.get(k) : cache.get(id(k)).elements));
+}
+
+/**
+ * `dead`: keys whose tile failed earlier in this search — not retried (a tile that timed out
+ * would stall every radius step), straight to Overpass instead.
+ */
+async function tileElements(meta, mode, variant, lat, lon, radius, signal, dead = new Set()) {
+  const keys = nearTileKeys(meta, mode, lat, lon, radius);
+  const live = keys.filter((k) => !dead.has(k));
+  const settled = await withSignal(Promise.allSettled(live.map((k) => loadTile(meta, k, mode))), signal);
+  const tiles = [];
+  settled.forEach((r, i) => {
+    if (r.status === 'fulfilled') tiles.push(r.value);
+    else if (r.reason instanceof TileError) dead.add(live[i]);
+    else throw r.reason;
+  });
+  // Only the failed tiles' area from Overpass (the rest, and wider radius steps, stay on tiles).
+  const failed = keys.filter((k) => dead.has(k));
+  if (failed.length) tiles.push(await overpassCells(meta, mode, variant, failed, lat, lon, radius, signal));
   // Cheap bbox reject before the exact haversine test. Exact spherical bounds for angular
   // radius d: |dLat| <= d, |dLon| <= asin(sin d / cos lat); padded so it is never too tight.
   const d = radius / EARTH_R;
@@ -635,7 +732,7 @@ export function prefetch(lat, lon, mode) {
   loadMeta().then((meta) => {
     if (!MODES[mode] && meta.modeTiles) return;
     const m = MODES[mode] ? mode : null;
-    for (const k of tileKeysFor(lat, lon, RADII[0], meta.tileSize, listedKeys(meta, m))) loadTile(meta, k, m).catch(() => {});
+    for (const k of nearTileKeys(meta, m, lat, lon, RADII[0])) loadTile(meta, k, m).catch(() => {});
   }, () => {});
 }
 
@@ -1036,16 +1133,19 @@ export async function findOpenPlaces({
       if (!(err instanceof TileError)) throw err;
     }
     let source = meta ? 'tiles' : 'overpass';
-    const done = (places, radiusUsed) => ({
-      places, radiusUsed, country, source, dataDate: source === 'tiles' ? meta.generated : null,
-    });
+    const deadTiles = new Set(); // tiles that failed in this search (see tileElements)
+    // A result with any failed tile's area from Overpass is reported as Overpass (live data).
+    const done = (places, radiusUsed) => {
+      const src = deadTiles.size ? 'overpass' : source;
+      return { places, radiusUsed, country, source: src, dataDate: src === 'tiles' ? meta.generated : null };
+    };
     let radiusUsed = RADII[RADII.length - 1];
     const shaped = new Map(); // element -> place | id of a dropped one, reused by the next (wider) radius step
     for (const radius of RADII) {
       let elements = null;
       if (source === 'tiles') {
         try {
-          elements = await tileElements(meta, mode, variant, lat, lon, radius, ctrl.signal);
+          elements = await tileElements(meta, mode, variant, lat, lon, radius, ctrl.signal, deadTiles);
         } catch (err) {
           if (!(err instanceof TileError)) throw err;
           source = 'overpass';

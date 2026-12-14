@@ -889,6 +889,21 @@ await test('tiles: tile 500 -> Overpass fallback; failed tile is retried later',
   assert.deepEqual(tileCalls, ['209_19.json']);
 });
 
+await test('tiles: failed tile -> only its cell from Overpass (bbox), not retried in the same search', async () => {
+  reset();
+  const SUN_3AM = new Date('2026-12-20T02:00:00Z');
+  const ok = serveTiles(overpassFixture());
+  tileServer = (name) => (name === '209_19.json' ? 500 : ok(name));
+  responder = () => overpassFixture();
+  const res = await findOpenPlaces({ ...AMS, mode: 'alcohol', now: SUN_3AM });
+  assert.equal(res.radiusUsed, 5000);
+  assert.deepEqual(res.places.map((p) => p.name), ['Far drinks', 'No hours', 'Broken']); // same as all tiles
+  assert.equal(tileCalls.filter((t) => t === '209_19.json').length, 1);
+  assert.equal(calls.length, 2); // 1500 m: cell ∩ circle bbox; 5000 m: whole cell (cached for wider steps)
+  assert.ok(calls.every((c) => !/around/.test(c.query) && /\(52\.\d+,4\.\d+,52\.\d+,[45]\.\d+\)/.test(c.query)), calls[1].query);
+  assert.ok(/\(52\.2499,4\.7499,52\.5001,5\.0001\)/.test(calls[1].query), calls[1].query);
+});
+
 await test('tiles: memoised across radius steps and repeated calls', async () => {
   reset();
   const SUN_3AM = new Date('2026-12-20T02:00:00Z');
