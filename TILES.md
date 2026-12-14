@@ -15,13 +15,14 @@ GitHub Pages. The app reads tiles first; Overpass is only a fallback.
 - Sources (download.openstreetmap.fr mirror first — Geofabrik refuses GitHub runners — Geofabrik as backup):
   `extracts/europe/netherlands-latest.osm.pbf` (~1.3 GB), `extracts/europe/united_kingdom-latest.osm.pbf`
   (Great Britain + Northern Ireland, ~2.1 GB), `extracts/europe/germany-latest.osm.pbf` (~4.5 GB).
-  PBFs persist in actions/cache across days (one ~8 GB entry) and are updated with the replication diffs named
-  in their headers via `pyosmium-up-to-date`; a full download happens only when nothing is cached or the update
-  fails. The job first deletes unused preinstalled toolchains (.NET, Android, GHC, CodeQL, ...) so the three
-  extracts plus the cache archive fit the runner's disk. The extracts overlap at borders; build_tiles.py
-  dedupes elements by (type, id).
-  The `osmium tags-filter` output is cached per extract version (replication sequence numbers), so later runs
-  on the same OSM data skip the filter step; doc/test-only pushes don't trigger a rebuild at all.
+  Raw PBFs are not cached (an ~8 GB entry sat at the 10 GB repo cache limit, kept getting evicted, and cost
+  ~2.5 min/run to restore + save). Each run probes the Last-Modified/ETag of every source; only the small
+  `osmium tags-filter` output is cached, keyed by those versions + deploy.yml's hash. A hit (same-day pushes)
+  skips download and filter entirely; a miss (nightly, new extracts) downloads, filters and deletes each region
+  in parallel, so NL/UK are filtered while Germany is still downloading. tags-filter needs two passes over a
+  file (to keep the nodes of matching ways), so it can't stream from curl. Unused preinstalled toolchains are
+  only deleted if free disk is under 14 GB. The extracts overlap at borders; build_tiles.py dedupes elements
+  by (type, id). Doc/test-only pushes don't trigger a rebuild at all.
 
 ## Tile layout (under the site root, relative paths)
 - `tiles/meta.json`:
