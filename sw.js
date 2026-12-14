@@ -1,9 +1,10 @@
 /* Open Compass service worker */
-const VERSION = 'v8';
+const VERSION = 'v9';
 const CACHE = `open-compass-${VERSION}`;
-// The 740 KB opening_hours bundle lives in its own cache that survives app-version bumps,
-// so a new release doesn't re-download it. Bump this only when vendor/ changes.
-const VENDOR_CACHE = 'open-compass-vendor-1';
+// The opening_hours bundle (~360 KB, ~73 KB gzipped; see scripts/build_vendor.mjs) lives in
+// its own cache that survives app-version bumps, so a new release doesn't re-download it.
+// Bump this only when vendor/ changes.
+const VENDOR_CACHE = 'open-compass-vendor-2';
 const VENDOR = ['./vendor/opening_hours.mjs'];
 // Repeat launches on a slow/flaky network: serve the cached copy if the network hasn't
 // answered within this time (the network response still refreshes the cache).
@@ -32,7 +33,9 @@ self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const [cache, vendor] = await Promise.all([caches.open(CACHE), caches.open(VENDOR_CACHE)]);
     // Add individually so one missing file doesn't fail the whole install.
-    const add = (c, p) => c.add(new Request(scopeUrl(p), { cache: 'reload' })).catch((err) => {
+    // 'no-cache' revalidates with the server (always fresh, like 'reload') but lets a file the
+    // page has just downloaded come back as a 304 instead of being downloaded a second time.
+    const add = (c, p) => c.add(new Request(scopeUrl(p), { cache: 'no-cache' })).catch((err) => {
       console.warn('[sw] precache failed for', p, err);
     });
     await Promise.all([

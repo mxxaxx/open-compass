@@ -443,7 +443,7 @@ function nominatimFor(lat, lon, country) {
   return nom;
 }
 
-// The opening_hours library is ~740 KB: load it lazily (in parallel with location/tiles)
+// The opening_hours library is ~360 KB (~73 KB gzipped): load it lazily (in parallel with location/tiles)
 // instead of blocking the first render.
 let ohLib = null;
 let ohLibPromise = null;
