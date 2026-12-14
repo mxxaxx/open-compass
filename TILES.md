@@ -75,7 +75,7 @@ GitHub Pages. The app reads tiles first; Overpass is only a fallback.
 - Radius expansion stays 1500 → 5000 → 15000 → 40000 m (tiles are cheap; the 40 km step can use the full set).
 - If tiles say "no open place within 40 km", that's the answer (don't hit Overpass). Only fall back to Overpass when
   meta.json or a needed tile can't be fetched.
-- Service worker: tiles + meta network-first with cache fallback (already the default for same-origin GET), fine.
+- Service worker: meta.json network-first (2 s, then cached copy); tiles in their own cache keyed by meta `generated` (served with no request while meta names that generation, ~300 entries), network-first otherwise.
 - Countries (`countryOf()`): NL (rough polygon, checked first so it wins at the NL/DE border), UK (box minus
   Ireland/France), DE (rough polygon `DE_POLY`; Belgium, Luxembourg, France, Switzerland, Austria, Czechia,
   Poland and Denmark stay `null`). Opening hours use the country's public holidays: UK per nation, DE per
