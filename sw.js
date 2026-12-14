@@ -1,5 +1,5 @@
 /* Open Compass service worker */
-const VERSION = 'v16';
+const VERSION = 'v17';
 const CACHE = `open-compass-${VERSION}`;
 // The opening_hours bundle (~360 KB, ~73 KB gzipped; see scripts/build_vendor.mjs) lives in
 // its own cache that survives app-version bumps, so a new release doesn't re-download it.
@@ -34,25 +34,14 @@ const SHELL = [
   './icons/icon-maskable-512.png',
   './themes/registry.js',
   './themes/picker.js',
-  // Looks (themes/registry.js): small CSS files, precached so switching works offline.
-  './themes/c04.css',
-  './themes/c05.css',
-  './themes/c06.css',
-  './themes/m02.css',
-  './themes/m04.css',
-  './themes/m05.css',
-  './themes/m06.css',
-  './themes/m07.css',
-  './themes/m08.css',
-  './themes/m09.css',
-  './themes/m11.css',
-  './themes/m12.css',
-  './themes/c01.css',
-  './themes/c07.css',
-  './themes/brass.css',
-  './themes/mono.css',
-  './themes/type.css',
 ];
+
+// Looks (themes/registry.js) are not precached: a visitor uses one, so each is cached on first use
+// by the network-first handler below. On install, any look the page has already loaded (it is
+// in the HTTP cache, e.g. the saved look on the very first visit or the look in use before an
+// update) is added too, so the active look stays available offline.
+const THEMES = ['c04', 'c05', 'c06', 'm02', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm11', 'm12',
+  'c01', 'c07', 'brass', 'mono', 'type'].map((id) => `./themes/${id}.css`);
 
 const scopeUrl = (path) => new URL(path, self.registration.scope).href;
 
@@ -68,6 +57,8 @@ self.addEventListener('install', (event) => {
     await Promise.all([
       ...SHELL.map((p) => add(cache, p)),
       ...VENDOR.map(async (p) => { if (!(await vendor.match(scopeUrl(p)))) await add(vendor, p); }),
+      ...THEMES.map((p) => fetch(scopeUrl(p), { cache: 'only-if-cached', mode: 'same-origin' })
+        .then((res) => (res.ok ? add(cache, p) : null), () => null)),
     ]);
     await self.skipWaiting();
   })());

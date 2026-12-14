@@ -44,14 +44,6 @@ html[data-theme="m05"] .app { padding-left: calc(var(--sal) + 24px); padding-rig
 
 /* ---------- header: big type tabs on one ink rule ---------- */
 html[data-theme="m05"] .top { gap: 16px; align-items: flex-end; padding-bottom: 0; border-bottom: 1px solid var(--ink); }
-html[data-theme="m05"] .seg { gap: 16px; }
-html[data-theme="m05"] .seg-btn {
-  height: auto; padding: 4px 0 9px;
-  font: 600 23px/1 var(--display); font-variation-settings: "opsz" 48; font-style: normal;
-  letter-spacing: -.03em; color: #b9b6ae;
-  box-shadow: none;
-}
-html[data-theme="m05"] .seg-btn[aria-checked="true"] { color: var(--ink); box-shadow: inset 0 -3px 0 var(--cobalt); }
 html[data-theme="m05"] .filters { margin: 0 0 0 auto; align-self: center; }
 html[data-theme="m05"] .chip-switch {
   height: 32px; gap: 8px; padding: 0;
@@ -247,7 +239,6 @@ html[data-theme="m05"] .foot-body { font: 400 11px/1.4 var(--font); letter-spaci
 html[data-theme="m05"] .foot a { color: var(--graphite); }
 
 @media (hover: hover) and (pointer: fine) {
-  html[data-theme="m05"] .seg-btn:not([aria-checked="true"]):hover { color: var(--graphite); }
   html[data-theme="m05"] .chip-switch:hover { color: var(--ink); }
   html[data-theme="m05"] .btn-dir:hover,
   html[data-theme="m05"] .btn-primary:hover { background: #2a2a2a; filter: none; }

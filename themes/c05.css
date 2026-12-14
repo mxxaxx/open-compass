@@ -32,16 +32,6 @@ html[data-theme="c05"] :focus-visible { outline-color: var(--cyan); }
 
 /* ---- header: glass segmented control with a pearl thumb, a plain liquor switch row ---- */
 html[data-theme="c05"] .top { flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 0 0; border: 0; }
-html[data-theme="c05"] .seg {
-  flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 0; padding: 4px; border-radius: 999px;
-  background: rgba(238, 242, 255, .06); border: 1px solid var(--line); box-shadow: none;
-}
-html[data-theme="c05"] .seg-thumb {
-  display: block; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 999px;
-  background: var(--pearl); box-shadow: 0 4px 14px rgba(0, 0, 0, .35), inset 0 1px 0 #fff;
-}
-html[data-theme="c05"] .seg-btn { height: 40px; font-family: var(--font); font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--muted); box-shadow: none; }
-html[data-theme="c05"] .seg-btn[aria-checked="true"] { color: var(--ink); box-shadow: none; }
 html[data-theme="c05"] .top { align-items: flex-end; }
 html[data-theme="c05"] .mode-pick { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 html[data-theme="c05"] .mode-label { padding-left: 18px; font: 600 10.5px var(--font); letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }

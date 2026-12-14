@@ -78,40 +78,6 @@ html[data-theme="c01"] .top::after {
   content: "\25A0  Scan \00B7  OSM"; order: -1; flex: 1 1 50%; text-align: right;
   color: var(--mag); text-shadow: 0 0 8px rgba(255,43,214,.6);
 }
-html[data-theme="c01"] .seg {
-  flex: 1 1 calc(100% - 60px); min-width: 0;
-  display: grid; grid-template-columns: 1fr 1fr; gap: 1px;
-  height: 46px; padding: 1px;
-  border: 0; border-radius: 0;
-  background: var(--teal-dim); box-shadow: none;
-  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
-}
-html[data-theme="c01"] .seg-thumb,
-html[data-theme="c01"] .seg-emoji { display: none; }
-html[data-theme="c01"] .seg-btn {
-  height: 44px; padding: 0; gap: 8px; border-radius: 0;
-  font: 600 14px/1 var(--font); letter-spacing: .16em; text-transform: uppercase; font-style: normal;
-  color: var(--mute); background: var(--deck); box-shadow: none;
-}
-html[data-theme="c01"] .seg-btn:first-child { clip-path: polygon(calc(var(--cut) - 1px) 0, 100% 0, 100% 100%, 0 100%, 0 calc(var(--cut) - 1px)); }
-html[data-theme="c01"] .seg-btn:nth-child(2) { clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut) + 1px), calc(100% - var(--cut) + 1px) 100%, 0 100%); }
-html[data-theme="c01"] .seg-btn[aria-checked="true"] {
-  color: var(--void); box-shadow: none;
-  background: repeating-linear-gradient(0deg, rgba(4,7,13,.12) 0 1px, transparent 1px 3px), var(--teal);
-}
-html[data-theme="c01"] .seg-btn::before {
-  content: ""; width: 16px; height: 16px; flex: none;
-  background: currentColor;
-  -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat;
-}
-html[data-theme="c01"] .seg-btn[data-mode="alcohol"] {
-  --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M3 2h10l-1 5a4 4 0 0 1-8 0z M8 11v3 M5 14h6'/%3E%3C/svg%3E");
-}
-html[data-theme="c01"] .seg-btn[data-mode="cannabis"] {
-  --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M8 14V7 M8 7C8 4 5 2 3 2c0 3 2 5 5 5zm0 0c0-3 3-5 5-5 0 3-2 5-5 5z'/%3E%3C/svg%3E");
-}
-html[data-theme="c01"] .seg-btn:not([data-mode="alcohol"]):not([data-mode="cannabis"])::before { display: none; }
-html[data-theme="c01"] .seg-btn:focus-visible { outline: 2px solid var(--ice); outline-offset: -4px; }
 
 /* category dropdown: chamfered HUD field under a mono "FIND //" caption */
 html[data-theme="c01"] .top { align-items: flex-end; row-gap: 8px; }
@@ -463,7 +429,6 @@ html[data-theme="c01"] details.foot summary {
 html[data-theme="c01"] .foot-body { font: 10.5px/1.5 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mute); }
 
 @media (hover: hover) and (pointer: fine) {
-  html[data-theme="c01"] .seg-btn:not([aria-checked="true"]):hover { color: var(--teal); background: var(--deck); }
   html[data-theme="c01"] .alt:hover { border-color: var(--teal-dim); background: rgba(10,19,32,.9); }
   html[data-theme="c01"] .btn-dir:hover,
   html[data-theme="c01"] .btn-primary:hover { filter: drop-shadow(0 0 16px rgba(255,43,214,.6)); }

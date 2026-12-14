@@ -40,22 +40,6 @@ html[data-theme="c04"] :focus-visible { outline-color: var(--seaglass-hi); }
 
 /* ---- header: silver-thumb segmented control, round silver refresh, liquor switch row ---- */
 html[data-theme="c04"] .top { flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 4px 0 0; border: 0; }
-html[data-theme="c04"] .seg {
-  flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 0; padding: 4px; height: 50px; border: 0; border-radius: 25px;
-  background: linear-gradient(180deg, #071634, #0c2452);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .65), 0 0 0 1px #24447a;
-}
-html[data-theme="c04"] .seg-thumb {
-  display: block; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 21px;
-  background:
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, .07) 0 1px, rgba(0, 0, 0, .035) 1px 3px),
-    linear-gradient(180deg, #f4f7f9 0%, #c9d2da 48%, #aab5bf 52%, #dfe5ea 100%);
-  box-shadow: inset 0 1px 0 #fff, 0 2px 6px rgba(0, 0, 0, .55), 0 0 0 1px #5d6b78;
-}
-html[data-theme="c04"] .seg-btn {
-  height: 42px; font-family: var(--font); font-size: 16px; font-weight: 600; letter-spacing: .04em; color: #a9bdd3; box-shadow: none;
-}
-html[data-theme="c04"] .seg-btn[aria-checked="true"] { color: var(--ink); box-shadow: none; }
 html[data-theme="c04"] .top { align-items: flex-end; }
 html[data-theme="c04"] .mode-pick { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 html[data-theme="c04"] .mode-label { padding-left: 14px; font: 500 10px var(--mono); letter-spacing: .2em; text-transform: uppercase; color: #93a6bd; }

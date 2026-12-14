@@ -80,19 +80,6 @@ html[data-theme="m07"] .app { padding-left: calc(var(--sal) + 20px); padding-rig
 
 /* ---------- header (white on the field) ---------- */
 html[data-theme="m07"] .top { gap: 10px; align-items: center; padding-bottom: 0; border: 0; position: relative; z-index: 1; }
-html[data-theme="m07"] .seg {
-  flex: none; display: grid; grid-template-columns: auto auto; gap: 0;
-  padding: 3px; border: 1.5px solid rgba(255, 255, 255, .55); border-radius: 999px;
-  background: none; box-shadow: none;
-}
-html[data-theme="m07"] .seg-btn {
-  height: 34px; padding: 0 15px; border-radius: 999px;
-  font: 600 14px/1 var(--font); font-style: normal; letter-spacing: 0;
-  color: rgba(255, 255, 255, .82); box-shadow: none;
-  transition: color .2s, background-color .2s;
-}
-html[data-theme="m07"] .seg-btn[aria-checked="true"] { background: #fff; color: var(--field); box-shadow: none; }
-html[data-theme="m07"] .seg-btn:focus-visible { outline-color: #fff; outline-offset: 2px; }
 html[data-theme="m07"] .filters { margin: 0 0 0 auto; }
 html[data-theme="m07"] .chip-switch {
   height: 34px; gap: 8px; padding: 0;
@@ -266,7 +253,6 @@ html[data-theme="m07"] .foot-body { font: 500 10.5px/1.4 var(--font); color: #9a
 html[data-theme="m07"] .foot a { color: #9aa0b2; }
 
 @media (hover: hover) and (pointer: fine) {
-  html[data-theme="m07"] .seg-btn:not([aria-checked="true"]):hover { color: #fff; background: rgba(255, 255, 255, .1); }
   html[data-theme="m07"] .chip-switch:hover { color: #fff; }
   html[data-theme="m07"] .btn-dir:hover,
   html[data-theme="m07"] .btn-primary:hover { background: var(--field-deep); filter: none; }
