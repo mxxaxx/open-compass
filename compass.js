@@ -67,6 +67,9 @@ export function headingFromOrientation(alpha, beta, gamma, screenDeg = 0) {
   return { heading: norm(Math.atan2(vE, vN) * R2D), strength: Math.min(1, Math.hypot(vE, vN)) * faceDown };
 }
 
+/** Filter error (deg) below which the state snaps exactly onto the target (invisible: 1e-4°). */
+const SNAP_DEG = 1e-4;
+
 /**
  * Adaptive low-pass filter for an angle, run on the unit vector (cos, sin) so 359 -> 0 never wraps
  * the long way: the error is atan2(cross, dot) between the state and target vectors and the state
@@ -76,36 +79,50 @@ export function headingFromOrientation(alpha, beta, gamma, screenDeg = 0) {
  */
 export function createAngleFilter({ tauSlow = 220, tauFast = 55, knee = 8, maxSpeed = 900 } = {}) {
   let c = 1, s = 0, init = false;
+  // Per-frame caches (hot path: called every rAF frame): the target's unit vector, reused while the
+  // target is unchanged (e.g. a fixed bearing), and the error left after the last update(), so a
+  // following error(sameTarget) costs nothing.
+  let tT = NaN, tc = 1, ts = 0, errFor = NaN, errDeg = 0;
+  const setTarget = (target) => {
+    if (target !== tT) { tT = target; tc = Math.cos(target * D2R); ts = Math.sin(target * D2R); }
+  };
   const f = {
     tauSlow, tauFast, knee, maxSpeed,
     get ready() { return init; },
     get value() { return norm(Math.atan2(s, c) * R2D); },
     reset(angle) {
-      c = Math.cos(angle * D2R); s = Math.sin(angle * D2R); init = true;
+      c = Math.cos(angle * D2R); s = Math.sin(angle * D2R); init = true; errFor = NaN;
     },
     /** Remaining |error| (deg) to `target`. */
     error(target) {
       if (!init || target == null) return 0;
-      const tc = Math.cos(target * D2R), ts = Math.sin(target * D2R);
+      if (target === errFor) return errDeg;
+      setTarget(target);
       return Math.abs(Math.atan2(c * ts - s * tc, c * tc + s * ts)) * R2D;
     },
     update(target, dtMs) {
       if (target == null || !Number.isFinite(target)) return init ? f.value : null;
       if (!init) { f.reset(target); return f.value; }
-      const tc = Math.cos(target * D2R), ts = Math.sin(target * D2R);
+      setTarget(target);
       let left = Math.max(0, Math.min(dtMs, 250));
+      let snapped = false;
       while (left > 1e-6) {
+        const err = Math.atan2(c * ts - s * tc, c * tc + s * ts); // signed radians, -pi..pi
+        const eDeg = Math.abs(err) * R2D;
+        // Converged far below anything visible: land exactly on the target, so a settled filter
+        // (fixed bearing, phone at rest) costs one atan2 per frame instead of the sub-step loop.
+        if (eDeg < SNAP_DEG) { c = tc; s = ts; snapped = true; break; }
         const dt = Math.min(8, left);
         left -= dt;
-        const err = Math.atan2(c * ts - s * tc, c * tc + s * ts); // signed radians, -pi..pi
-        const errDeg = Math.abs(err) * R2D;
-        const tau = f.tauFast + (f.tauSlow - f.tauFast) * Math.exp(-errDeg / f.knee);
+        const tau = f.tauFast + (f.tauSlow - f.tauFast) * Math.exp(-eDeg / f.knee);
         const cap = f.maxSpeed * D2R * dt / 1000; // deg/s limit: a glitchy jump glides instead of flipping
         const step = Math.max(-cap, Math.min(cap, err * (1 - Math.exp(-dt / tau))));
         const cs = Math.cos(step), sn = Math.sin(step);
         const nc = c * cs - s * sn;
         s = s * cs + c * sn; c = nc;
       }
+      errFor = target;
+      errDeg = snapped ? 0 : Math.abs(Math.atan2(c * ts - s * tc, c * tc + s * ts)) * R2D;
       return f.value;
     },
   };
