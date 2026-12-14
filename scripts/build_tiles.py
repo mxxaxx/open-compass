@@ -23,7 +23,7 @@ TILE_SIZE = 0.25
 KEEP_TAGS = (
     'name', 'brand', 'shop', 'amenity', 'opening_hours', 'alcohol',
     'drink:spirits', 'drink:beer', 'drink:wine',
-    'cannabis', 'cannabis:recreational', 'cannabis:cbd',
+    'cannabis', 'cannabis:recreational', 'cannabis:cbd', 'access',
     'addr:street', 'addr:housenumber', 'addr:postcode', 'addr:city',
 )
 
@@ -33,6 +33,8 @@ SPIRITS_YES = {'yes', 'retail', 'only'}
 DRINK_YES = {'yes', 'retail'}
 CANNABIS_YES = {'yes', 'retail', 'only'}
 CANNABIS_REC_YES = {'yes', 'only'}
+# Bar / club modes; access=private is filtered client-side (the tag is kept).
+VENUE_AMENITIES = {'bar', 'pub', 'biergarten', 'nightclub'}
 
 
 def included(tags):
@@ -48,7 +50,7 @@ def included(tags):
             return True
         if shop == 'cannabis':
             return True
-    if tags.get('amenity') == 'coffeeshop':
+    if tags.get('amenity') == 'coffeeshop' or tags.get('amenity') in VENUE_AMENITIES:
         return True
     if tags.get('cannabis') in CANNABIS_YES:
         return True

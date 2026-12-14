@@ -17,7 +17,7 @@ import build_tiles  # noqa: E402
 # Same expressions as the workflow's `osmium tags-filter` step.
 FILTER_EXPRS = [
     'nwr/shop=alcohol,wine,beverages,supermarket,convenience,cannabis,newsagent,kiosk,deli',
-    'nwr/amenity=coffeeshop', 'nwr/cannabis', 'nwr/cannabis:recreational', 'nwr/drink:spirits',
+    'nwr/amenity=coffeeshop,bar,pub,biergarten,nightclub', 'nwr/cannabis', 'nwr/cannabis:recreational', 'nwr/drink:spirits',
 ]
 
 
@@ -46,6 +46,10 @@ OSM = '\n'.join([
     node(7, 52.25, 4.45, cannabis__recreational='only'),
     node(8, 52.3, 4.5, shop='cannabis'),
     node(9, 52.31, 4.51, shop='convenience', alcohol='yes'),
+    node(10, 52.32, 4.52, amenity='bar', name='Bar', opening_hours='Fr-Sa 22:00-05:00', access='private', wifi='yes'),
+    node(11, 51.52, -0.11, amenity='pub', name='The Crown'),
+    node(12, 52.33, 4.53, amenity='biergarten'),
+    node(13, 52.34, 4.54, amenity='nightclub', name='Club'),
     # excluded nodes
     node(20, 52.0, 4.0, shop='supermarket', alcohol='no'),
     node(21, 52.0, 4.0, shop='newsagent'),
@@ -55,6 +59,7 @@ OSM = '\n'.join([
     node(25, 52.0, 4.0, cannabis='no'),
     node(26, 52.0, 4.0, cannabis__recreational='retail'),
     node(27, 52.0, 4.0, amenity='cafe'),
+    node(28, 52.0, 4.0, amenity='restaurant', access='private'),
     # untagged geometry nodes for ways (square around 52.5/4.5 and 51.0/-1.0)
     node(100, 52.4, 4.4), node(101, 52.4, 4.6), node(102, 52.6, 4.6), node(103, 52.6, 4.4),
     node(110, 50.9, -1.1), node(111, 50.9, -0.9), node(112, 51.1, -0.9), node(113, 51.1, -1.1),
@@ -76,7 +81,7 @@ OSM = '\n'.join([
     '</osm>',
 ])
 
-EXPECTED = {('node', i) for i in (1, 2, 3, 4, 5, 6, 7, 8, 9)} | {('way', 200), ('way', 201), ('relation', 300)}
+EXPECTED = {('node', i) for i in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)} | {('way', 200), ('way', 201), ('relation', 300)}
 
 
 class BuildTilesTest(unittest.TestCase):
@@ -116,6 +121,10 @@ class BuildTilesTest(unittest.TestCase):
         self.assertEqual(k, '206_-1')  # floor(51.5074/0.25)=206, floor(-0.1278/0.25)=-1
         self.assertEqual(n2['tags'], {'shop': 'supermarket', 'name': 'Tesco', 'brand': 'Tesco',
                                       'opening_hours': 'Mo-Su 06:00-23:00', 'addr:city': 'London'})
+        _k, n10 = els[('node', 10)]
+        self.assertEqual(n10['tags'], {'amenity': 'bar', 'name': 'Bar', 'opening_hours': 'Fr-Sa 22:00-05:00',
+                                       'access': 'private'})  # access kept, wifi dropped
+        self.assertEqual(els[('node', 13)][1]['tags'], {'amenity': 'nightclub', 'name': 'Club'})
         k, w = els[('way', 200)]
         self.assertEqual(w['center'], {'lat': 52.5, 'lon': 4.5})
         self.assertNotIn('lat', w)

@@ -122,7 +122,7 @@ jobs:
           for r in netherlands united-kingdom; do
             osmium tags-filter "$OSM_DIR/$r.osm.pbf" \
               'nwr/shop=alcohol,wine,beverages,supermarket,convenience,cannabis,newsagent,kiosk,deli' \
-              'nwr/amenity=coffeeshop' 'nwr/cannabis' 'nwr/cannabis:recreational' 'nwr/drink:spirits' \
+              'nwr/amenity=coffeeshop,bar,pub,biergarten,nightclub' 'nwr/cannabis' 'nwr/cannabis:recreational' 'nwr/drink:spirits' \
               --overwrite -o "$RUNNER_TEMP/filtered/$r.osm.pbf"
           done
           ls -la "$RUNNER_TEMP/filtered"

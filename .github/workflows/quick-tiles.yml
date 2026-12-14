@@ -43,7 +43,7 @@ jobs:
         run: |
           osmium tags-filter region.osm.pbf \
             'nwr/shop=alcohol,wine,beverages,supermarket,convenience,cannabis,newsagent,kiosk,deli' \
-            'nwr/amenity=coffeeshop' 'nwr/cannabis' 'nwr/cannabis:recreational' 'nwr/drink:spirits' \
+            'nwr/amenity=coffeeshop,bar,pub,biergarten,nightclub' 'nwr/cannabis' 'nwr/cannabis:recreational' 'nwr/drink:spirits' \
             --overwrite -o filtered.osm.pbf
           python scripts/build_tiles.py --out tiles filtered.osm.pbf
       - name: Assemble site

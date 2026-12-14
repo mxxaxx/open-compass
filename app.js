@@ -1,5 +1,5 @@
 // Open Compass — UI controller.
-import { findOpenPlaces, countryOf, nearNL, prefetch } from './data.js';
+import { findOpenPlaces, countryOf, nearNL, prefetch, MODES } from './data.js';
 import { haversine, bearing, formatDistance } from './geo.js';
 import { createCompass, norm } from './compass.js';
 
@@ -19,6 +19,30 @@ const BACKOFF_MS = [15_000, 30_000, 60_000, 120_000];
 const COARSE_ACCURACY_M = 1000;
 const IMPROVE_WAIT_MS = 8000;
 const ANNOUNCE_MIN_MS = 15_000;
+
+// Mode-specific wording (labels come from data.js MODES; the <select> options mirror them).
+const MODE_UI = {
+  alcohol: {
+    emoji: '🥃', kind: 'Shop', one: 'shop', many: 'shops',
+    idle: 'Points you to the nearest open shop selling alcohol.',
+  },
+  cannabis: {
+    emoji: '🌿', kind: 'Coffeeshop', one: 'coffeeshop', many: 'coffeeshops',
+    idle: 'Points you to the nearest coffeeshop that is open right now.',
+  },
+  bar: {
+    emoji: '🍺', kind: 'Bar', one: 'bar', many: 'bars', what: 'bar or pub',
+    idle: 'Points you to the nearest bar or pub that is open right now.',
+  },
+  club: {
+    emoji: '🪩', kind: 'Club', one: 'club', many: 'clubs', what: 'club',
+    idle: 'Points you to the nearest club that is open right now.',
+  },
+};
+const isMode = (m) => Object.prototype.hasOwnProperty.call(MODE_UI, m) && !!MODES[m];
+const modeName = (m) => `${MODE_UI[m].emoji} ${MODES[m].label}`;
+// Stored-mode aliases (older builds / hand-edited values); anything unknown falls back to alcohol.
+const LEGACY_MODES = { shop: 'alcohol', liquor: 'alcohol', coffeeshop: 'cannabis', pub: 'bar', nightclub: 'club' };
 
 // iOS 13+ gates motion sensors behind a user-gesture permission prompt.
 const IOS_PERM = typeof DeviceOrientationEvent !== 'undefined'
@@ -40,7 +64,7 @@ const els = {
   msgEmoji: $('msg-emoji'), msgTitle: $('msg-title'), msgBody: $('msg-body'),
   note: $('note'), sr: $('sr'),
   spirits: $('spirits'), spiritsHint: $('spirits-hint'), filters: $('filters'),
-  segBtns: [...document.querySelectorAll('.seg-btn')],
+  modeSelect: $('mode-select'),
 };
 
 // ---------------------------------------------------------------- state
@@ -69,8 +93,12 @@ const S = {
 
 function loadMode() {
   try {
-    const m = localStorage.getItem(MODE_KEY);
-    if (m === 'alcohol' || m === 'cannabis') return m;
+    const raw = localStorage.getItem(MODE_KEY);
+    const m = isMode(raw) ? raw : LEGACY_MODES[raw];
+    if (m) {
+      if (m !== raw) localStorage.setItem(MODE_KEY, m);
+      return m;
+    }
   } catch { /* private mode */ }
   return 'alcohol';
 }
@@ -172,14 +200,12 @@ function setState(state) {
 }
 
 function setMode(mode, { refetch = true } = {}) {
-  if (mode !== 'alcohol' && mode !== 'cannabis') return;
+  if (!isMode(mode)) return;
   S.mode = mode;
   body.dataset.mode = mode;
   saveMode(mode);
-  for (const b of els.segBtns) b.setAttribute('aria-checked', String(b.dataset.mode === mode));
-  els.idleSub.textContent = mode === 'cannabis'
-    ? 'Points you to the nearest coffeeshop that is open right now.'
-    : 'Points you to the nearest open shop selling alcohol.';
+  if (els.modeSelect.value !== mode) els.modeSelect.value = mode;
+  els.idleSub.textContent = MODE_UI[mode].idle;
   renderSpirits();
   S.places = [];
   S.selectedId = null;
@@ -321,7 +347,7 @@ function renderResult() {
   setText(els.distUnit, unit);
   const name = t.name || t.kind || 'Unnamed place';
   setText(els.name, name);
-  setText(els.kind, t.kind || (S.mode === 'cannabis' ? 'Coffeeshop' : 'Shop'));
+  setText(els.kind, t.kind || MODE_UI[S.mode].kind);
   const ol = openLabel(t);
   setText(els.open, ol.text);
   const cls = 'open-pill' + (ol.cls ? ' ' + ol.cls : '');
@@ -375,7 +401,7 @@ async function refetchNow() {
     showMessage('notnl', {
       emoji: '🇳🇱',
       title: 'Coffeeshops are only in the Netherlands',
-      html: 'Cannabis coffeeshops only exist in the Netherlands. Switch to <b>🍺 Alcohol</b> to find an open shop near you.',
+      html: `Cannabis coffeeshops only exist in the Netherlands. Switch to <b>${modeName('alcohol')}</b> or <b>${modeName('bar')}</b> to find an open place near you.`,
       retry: '',
     });
     return;
@@ -385,8 +411,7 @@ async function refetchNow() {
   const silent = body.dataset.state === 'result' && S.places.length > 0;
   if (silent) els.refresh.classList.add('spin');
   else {
-    els.busyText.textContent = mode === 'cannabis' ? 'Looking for open coffeeshops…'
-      : spiritsOnly ? 'Looking for open liquor stores…' : 'Looking for open shops…';
+    els.busyText.textContent = spiritsOnly ? 'Looking for open liquor stores…' : `Looking for open ${MODE_UI[mode].many}…`;
     setState('loading');
   }
 
@@ -402,7 +427,7 @@ async function refetchNow() {
       if (mode === 'cannabis' && res?.country && res.country !== 'NL') {
         showMessage('notnl', {
           emoji: '🇳🇱', title: 'Coffeeshops are only in the Netherlands',
-          html: 'Switch to <b>🍺 Alcohol</b> to find an open shop near you.', retry: '',
+          html: `Switch to <b>${modeName('alcohol')}</b> or <b>${modeName('bar')}</b> to find an open place near you.`, retry: '',
         });
       } else if (spiritsOnly) {
         const km = res?.radiusUsed ? Math.round(res.radiusUsed / 1000) : 40;
@@ -415,10 +440,11 @@ async function refetchNow() {
         });
       } else {
         const km = res?.radiusUsed ? Math.round(res.radiusUsed / 1000) : 40;
+        const ui = MODE_UI[mode];
         showMessage('none', {
-          emoji: '🌙',
-          title: 'Nothing open nearby',
-          html: `No ${mode === 'cannabis' ? 'coffeeshop' : 'shop'} with known opening hours is open within ${km} km right now. Try again later.`,
+          emoji: mode === 'alcohol' ? '🌙' : ui.emoji,
+          title: mode === 'alcohol' ? 'Nothing open nearby' : `No open ${ui.one} nearby`,
+          html: `No ${ui.what || ui.one} with known opening hours is open within ${km} km right now. Try again later.`,
           retry: 'Search again',
         });
       }
@@ -632,9 +658,10 @@ els.refresh.addEventListener('click', () => {
 
 els.spirits.addEventListener('click', () => setSpirits(!S.spiritsOnly));
 
-for (const b of els.segBtns) {
-  b.addEventListener('click', () => { if (b.dataset.mode !== S.mode) setMode(b.dataset.mode); });
-}
+els.modeSelect.addEventListener('change', () => {
+  const m = els.modeSelect.value;
+  if (m !== S.mode) setMode(m);
+});
 
 // Periodic: re-evaluate opening labels, refetch when stale or when the target has closed.
 setInterval(() => {

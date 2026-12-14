@@ -1,7 +1,7 @@
 # Static tile data — shared contract
 
 Why: public Overpass servers are overloaded/unreliable and discourage app backends. A GitHub Action exports all
-relevant NL + UK shops from OpenStreetMap once a day into small static JSON tiles, deployed with the site to
+relevant NL + UK shops, bars and clubs from OpenStreetMap once a day into small static JSON tiles, deployed with the site to
 GitHub Pages. The app reads tiles first; Overpass is only a fallback.
 
 ## Deployment
@@ -26,12 +26,15 @@ GitHub Pages. The app reads tiles first; Overpass is only a fallback.
   - way/relation: `{ "type":"way", "id":456, "center":{"lat":..,"lon":..}, "tags":{...} }`
   - coordinates rounded to 6 decimals; an element goes in the tile containing its (center) point.
 - Tags kept (drop all others): name, brand, shop, amenity, opening_hours, alcohol, drink:spirits, drink:beer,
-  drink:wine, cannabis, cannabis:recreational, cannabis:cbd, addr:street, addr:housenumber, addr:postcode, addr:city.
+  drink:wine, cannabis, cannabis:recreational, cannabis:cbd, access, addr:street, addr:housenumber, addr:postcode, addr:city.
 - Inclusion (union of every Overpass filter data.js uses, so the client can filter per mode):
   - shop ∈ {alcohol, wine, beverages, supermarket, convenience} and alcohol != no
   - shop ∈ {newsagent, kiosk, deli} with any of drink:beer|drink:wine|drink:spirits ∈ {yes, retail}
   - any shop with drink:spirits ∈ {yes, retail, only}
   - shop=cannabis; amenity=coffeeshop; cannabis ∈ {yes, retail, only}; cannabis:recreational ∈ {yes, only}
+  - amenity ∈ {bar, pub, biergarten, nightclub} (bar / club modes; `access=private` is kept and filtered client-side)
+  - `osmium tags-filter` pre-step (both workflows): `nwr/shop=alcohol,wine,beverages,supermarket,convenience,cannabis,newsagent,kiosk,deli`
+    `nwr/amenity=coffeeshop,bar,pub,biergarten,nightclub` `nwr/cannabis` `nwr/cannabis:recreational` `nwr/drink:spirits`
   - nodes, ways (center = centroid of node locations / bbox center), multipolygon relations (bbox/centroid center).
 - Minified JSON. Expect a few MB total.
 

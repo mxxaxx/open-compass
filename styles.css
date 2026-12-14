@@ -15,7 +15,7 @@
   --text-2: #c5c9d1;
   --muted: #959ba6;
 
-  /* accent (alcohol = amber, cannabis = green) */
+  /* accent (alcohol = amber, cannabis = green, bar = teal, club = violet) */
   --accent: #f5a524;
   --accent-rgb: 245, 165, 36;
   --accent-ink: #1a1203;
@@ -56,6 +56,16 @@ body[data-mode="cannabis"] {
   --accent: #3ddc84;
   --accent-rgb: 61, 220, 132;
   --accent-ink: #04190c;
+}
+body[data-mode="bar"] {
+  --accent: #2bb3a3;
+  --accent-rgb: 43, 179, 163;
+  --accent-ink: #021a17;
+}
+body[data-mode="club"] {
+  --accent: #9b6bff;
+  --accent-rgb: 155, 107, 255;
+  --accent-ink: #12062b;
 }
 
 /* ---------- base ---------- */
@@ -129,51 +139,8 @@ a { color: inherit; }
   margin: 0 auto;
 }
 
-/* ---------- header / segmented toggle ---------- */
+/* ---------- header ---------- */
 .top { display: flex; align-items: center; gap: 10px; flex: none; }
-.seg {
-  position: relative;
-  flex: 1;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  padding: var(--s-1);
-  border-radius: var(--r-pill);
-  background: var(--bg-2);
-  border: 1px solid var(--line);
-  box-shadow: inset 0 1px 2px rgba(0,0,0,.35);
-}
-.seg-btn {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  height: 44px;
-  border: 0;
-  background: none;
-  border-radius: var(--r-pill);
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -.015em;
-  color: var(--muted);
-  cursor: pointer;
-  transition: color .25s var(--ease-out), transform .15s var(--ease-out);
-}
-.seg-btn:active { transform: scale(.97); }
-.seg-btn[aria-checked="true"] { color: var(--accent-ink); }
-.seg-btn:focus-visible { outline-offset: -2px; outline-color: var(--text); }
-.seg-emoji { font-size: 19px; line-height: 1; }
-.seg-thumb {
-  position: absolute;
-  top: var(--s-1); bottom: var(--s-1); left: var(--s-1);
-  width: calc(50% - var(--s-1));
-  border-radius: var(--r-pill);
-  background: linear-gradient(to bottom, rgba(255,255,255,.14), rgba(255,255,255,0) 60%), var(--accent);
-  box-shadow: 0 4px 16px rgba(var(--accent-rgb), .32), inset 0 -1px 0 rgba(0,0,0,.18);
-  transition: transform .4s var(--ease-spring), background-color .35s, box-shadow .35s;
-}
-body[data-mode="cannabis"] .seg-thumb { transform: translateX(100%); }
 
 .icon-btn {
   flex: none;
@@ -199,7 +166,7 @@ body[data-mode="cannabis"] .seg-thumb { transform: translateX(100%); }
   margin: var(--s-2) 0 var(--s-1);
 }
 /* the filter row only exists in alcohol mode; give the dial back the room it takes */
-body[data-mode="cannabis"] .filters { display: none; }
+body:not([data-mode="alcohol"]) .filters { display: none; }
 body[data-mode="alcohol"] { --dial: min(80vw, 33dvh, 400px); }
 body[data-mode="alcohol"][data-spirits-hint] { --dial: min(80vw, 31dvh, 400px); }
 body[data-mode="alcohol"] .stage { padding-top: 1.2dvh; }
@@ -709,7 +676,6 @@ body[data-state="error"] .msg-emoji {
 
 /* pointer devices: subtle hover feedback */
 @media (hover: hover) and (pointer: fine) {
-  .seg-btn:not([aria-checked="true"]):hover { color: var(--text-2); }
   .icon-btn:hover { background: var(--bg-3); color: var(--text); }
   .chip-switch:hover { border-color: var(--line-2); }
   .btn-primary:hover { filter: brightness(1.06); }
@@ -778,7 +744,7 @@ body[data-state="error"] .msg-emoji {
   .icon-btn.spin svg { animation: none !important; }
   .busy-text { animation: none !important; }
   .btn-primary:active, .btn-dir:active, .alt:active, .chip-switch:active,
-  .icon-btn:active, .seg-btn:active, .note[data-action="compass"]:active { transform: none; }
+  .icon-btn:active, .note[data-action="compass"]:active { transform: none; }
 }
 
 /* ==========================================================================
@@ -796,6 +762,8 @@ body[data-state="error"] .msg-emoji {
   --accent-deep:#b87710;
 }
 body[data-mode="cannabis"] { --accent-deep:#1f9a57; }
+body[data-mode="bar"] { --accent-deep:#17786d; }
+body[data-mode="club"] { --accent-deep:#6a3fd0; }
 body {
   background:
     radial-gradient(110% 70% at 50% 22%, #121722, transparent 70%),
@@ -812,23 +780,44 @@ body::before {
           mask: radial-gradient(90% 60% at 50% 30%, #000 30%, transparent 85%);
 }
 
-/* ---- top: plain text tabs + Spirits, no pill levers ---- */
+/* ---- top: engraved "Find" plate with a brass dropdown + Spirits, no pill levers ---- */
 .top { gap:18px; align-items:flex-end; padding-bottom:8px; border-bottom:1px solid var(--hair); }
-.seg { flex:none; background:none; border:0; box-shadow:none; padding:0; grid-template-columns:auto auto; gap:20px; }
-.seg-thumb, .seg-emoji, .chip-emoji, .chip-switch .knob { display:none; }
-.seg-btn, .chip-switch {
+.chip-emoji, .chip-switch .knob { display:none; }
+.chip-switch {
   height:34px; padding:0; border:0; border-radius:0; background:none;
   font-family:var(--serif); font-size:17px; font-weight:500; letter-spacing:0; color:var(--muted);
 }
-.seg-btn[aria-checked="true"] { color:var(--text); box-shadow:inset 0 -2px 0 var(--brass); }
+.mode-pick { flex:0 1 auto; min-width:0; display:flex; flex-direction:column; gap:1px; }
+.mode-label {
+  font-size:10px; font-weight:700; letter-spacing:.2em; text-transform:uppercase; color:var(--muted);
+  cursor:pointer;
+}
+.mode-select {
+  -webkit-appearance:none; appearance:none;
+  max-width:100%; height:34px; margin:0; padding:0 24px 0 0;
+  border:0; border-radius:0; background-color:transparent; color:var(--text);
+  font-family:var(--serif); font-size:19px; font-weight:500; letter-spacing:-.005em;
+  text-overflow:ellipsis; cursor:pointer;
+  /* brass chevron + engraved brass underline, accent tick at the left end */
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23d9b56a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+    linear-gradient(var(--accent), var(--accent)),
+    linear-gradient(90deg, var(--brass-lo), var(--brass) 30%, var(--brass-hi) 60%, var(--brass));
+  background-repeat:no-repeat;
+  background-position:right 3px center, left bottom, left bottom;
+  background-size:12px 8px, 14px 2px, 100% 1.5px;
+  transition:color .2s;
+}
+.mode-select:focus-visible { outline:2px solid var(--brass-hi); outline-offset:3px; }
+.mode-select option { background:#11141b; color:var(--text); font-family:var(--font); font-size:16px; }
 .filters { margin:0 0 0 auto; display:block; flex:none; }
-body[data-mode="cannabis"] .filters { display:none; }
+body:not([data-mode="alcohol"]) .filters { display:none; }
 .chip-switch { font-style:italic; }
 .chip-switch[aria-checked="true"] { color:var(--brass-hi); background:none; border:0; box-shadow:inset 0 -2px 0 var(--brass); }
 .icon-btn { width:34px; height:34px; border:0; background:none; color:var(--brass); margin-left:-6px; }
-body[data-mode="cannabis"] .icon-btn { margin-left:auto; }
+body:not([data-mode="alcohol"]) .icon-btn { margin-left:auto; }
 .filter-hint { margin:6px 0 0; font-family:var(--serif); font-style:italic; font-size:12px; color:var(--muted); text-align:left; }
-body[data-mode="alcohol"], body[data-mode="cannabis"] { --dial: min(82vw, 39dvh, 400px); }
+body[data-mode] { --dial: min(82vw, 39dvh, 400px); }
 body[data-mode="alcohol"][data-spirits-hint] { --dial: min(82vw, 36dvh, 400px); }
 .stage, body[data-mode="alcohol"] .stage { padding-top:2.6dvh; }
 
@@ -923,10 +912,11 @@ details.foot summary::-webkit-details-marker { display:none; }
 .foot-body { display:flex; flex-wrap:wrap; column-gap:14px; padding-top:6px; font-size:11px; color:var(--muted); }
 
 @media (max-height: 700px) {
-  body[data-mode="alcohol"], body[data-mode="cannabis"] { --dial: min(72vw, 33dvh, 400px); }
+  body[data-mode] { --dial: min(72vw, 33dvh, 400px); }
   .distance { font-size:64px; }
   .title { font-size:32px; }
 }
 @media (hover: hover) and (pointer: fine) {
-  .seg-btn:not([aria-checked="true"]):hover, .chip-switch:hover { color:var(--text-2); background:none; }
+  .chip-switch:hover { color:var(--text-2); background:none; }
+  .mode-select:hover { color:var(--brass-hi); }
 }

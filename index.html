@@ -26,14 +26,14 @@
 <body data-mode="alcohol" data-state="idle">
   <div class="app">
     <header class="top">
-      <div class="seg" role="radiogroup" aria-label="What are you looking for?">
-        <button class="seg-btn" type="button" role="radio" data-mode="alcohol" aria-checked="true">
-          <span class="seg-emoji" aria-hidden="true">🍺</span><span>Alcohol</span>
-        </button>
-        <button class="seg-btn" type="button" role="radio" data-mode="cannabis" aria-checked="false">
-          <span class="seg-emoji" aria-hidden="true">🌿</span><span>Coffeeshop</span>
-        </button>
-        <span class="seg-thumb" aria-hidden="true"></span>
+      <div class="mode-pick">
+        <label class="mode-label" for="mode-select">Find</label>
+        <select class="mode-select" id="mode-select">
+          <option value="alcohol" selected>🥃 Liquor store</option>
+          <option value="cannabis">🌿 Coffeeshop</option>
+          <option value="bar">🍺 Bar / pub</option>
+          <option value="club">🪩 Club</option>
+        </select>
       </div>
       <div class="filters" id="filters">
         <button class="chip-switch" id="spirits" type="button" role="switch" aria-checked="false" aria-label="Hard liquor only" aria-describedby="spirits-hint">

@@ -27,12 +27,16 @@ const F_DRINK_SHOPS = `["shop"~"^(${DRINK_SHOPS.join('|')})$"]["alcohol"!="no"]`
 const F_SPIRITS_TAGGED = '["shop"]["drink:spirits"~"^(yes|retail|only)$"]';
 const F_UK_SMALL = `["shop"~"^(${UK_SMALL_SHOPS.join('|')})$"][~"^drink:(beer|wine|spirits)$"~"^(yes|retail)$"]`;
 
+const BAR_AMENITIES = ['bar', 'pub', 'biergarten'];
+const F_BARS = `["amenity"~"^(${BAR_AMENITIES.join('|')})$"]["access"!="private"]`;
+const F_CLUBS = '["amenity"="nightclub"]["access"!="private"]';
+
 // Each filter is an Overpass tag-filter string applied with `nwr` (node, way, relation).
 // `filters` is the default (broad) set; see alcoholFilters() for the variants.
 export const MODES = {
   alcohol: {
     id: 'alcohol',
-    label: 'Alcohol',
+    label: 'Liquor store',
     countries: ['NL', 'UK'],
     filters: [F_BROAD],
   },
@@ -46,6 +50,18 @@ export const MODES = {
       '["cannabis"~"^(yes|retail|only)$"]',
       '["cannabis:recreational"~"^(yes|only)$"]',
     ],
+  },
+  bar: {
+    id: 'bar',
+    label: 'Bar / pub',
+    countries: ['NL', 'UK'],
+    filters: [F_BARS],
+  },
+  club: {
+    id: 'club',
+    label: 'Club',
+    countries: ['NL', 'UK'],
+    filters: [F_CLUBS],
   },
 };
 
@@ -269,6 +285,7 @@ export function matchesQuery(tags, mode, variant = 'base') {
       TAG_RE(/^(yes|only)$/)(t['cannabis:recreational'])
     );
   }
+  if (mode === 'bar' || mode === 'club') return isVenue(t, mode);
   if (mode !== 'alcohol') return false;
   if (variant === 'nl-spirits') {
     return broad(DRINK_SHOPS) || (has('shop') && TAG_RE(SPIRITS_RE)(t['drink:spirits']));
@@ -526,7 +543,18 @@ function isCannabisShop(t) {
   );
 }
 
-function kindOf(tags, country) {
+/** Bar / club modes: amenity matches and not access=private (same as F_BARS / F_CLUBS). */
+function isVenue(t, mode) {
+  if (t.access === 'private') return false;
+  if (mode === 'bar') return BAR_AMENITIES.includes(t.amenity);
+  if (mode === 'club') return t.amenity === 'nightclub';
+  return false;
+}
+
+const VENUE_KINDS = { bar: 'Bar', pub: 'Pub', biergarten: 'Beer garden', nightclub: 'Nightclub' };
+
+function kindOf(tags, country, mode) {
+  if ((mode === 'bar' || mode === 'club') && VENUE_KINDS[tags.amenity]) return VENUE_KINDS[tags.amenity];
   if (isCannabisShop(tags)) return 'Coffeeshop';
   switch (tags.shop) {
     case 'alcohol': return country === 'NL' ? 'Slijterij' : 'Off-licence';
@@ -582,6 +610,8 @@ function matchesMode(mode, t) {
       ['beer', 'wine', 'spirits'].some((d) => DRINK_YES_RE.test(t[`drink:${d}`] || ''))
     );
   }
+  if (mode === 'bar' || mode === 'club') return isVenue(t, mode);
+  if (mode !== 'cannabis') return false;
   if (t['cannabis:recreational'] === 'no' || t['cannabis:cbd'] === 'only') return false;
   return isCannabisShop(t);
 }
@@ -607,7 +637,7 @@ export function toPlaces(elements, { lat, lon, mode, now = new Date(), spiritsOn
       if (mode === 'alcohol' && country === 'NL' && t.amenity === 'fuel') continue;
       if (spiritsOnly && mode === 'alcohol' && !sellsSpirits(t, country)) continue;
       const hours = evaluateHours(t.opening_hours, plat, plon, now);
-      const kind = kindOf(t, country);
+      const kind = kindOf(t, country, mode);
       out.push({
         id,
         name: t.name || t.brand || kind,

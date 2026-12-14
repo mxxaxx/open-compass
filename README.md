@@ -2,16 +2,18 @@
 
 A tiny web app that turns your phone into a compass pointing at the **nearest shop that's open right now**:
 
-- **Alcohol** mode: nearest open supermarket, off-licence, slijterij, wine shop, etc. (Netherlands & UK)
-- **Cannabis** mode: nearest open coffeeshop (Netherlands only)
+- **Liquor store** mode: nearest open supermarket, off-licence, slijterij, wine shop, etc. (Netherlands & UK)
+- **Coffeeshop** mode: nearest open coffeeshop (Netherlands only)
+- **Bar / pub** mode: nearest open bar, pub or beer garden (Netherlands & UK)
+- **Club** mode: nearest open nightclub (Netherlands & UK)
 
 Live at **https://mxxaxx.github.io/open-compass/**. Plain HTML/CSS/ES modules, no build step.
 
 ## Features
 
-- Two compasses: **Alcohol** and **Cannabis** (coffeeshops, NL only).
-- **Hard-liquor toggle**: Dutch supermarkets don't sell spirits, so you can include or exclude slijterijen (liquor stores, NL only).
-- **Open-now filter** using each place's OpenStreetMap `opening_hours`.
+- Four compasses, picked from a dropdown: 🥃 **Liquor store**, 🌿 **Coffeeshop** (NL only), 🍺 **Bar / pub** and 🪩 **Club**.
+- **Hard-liquor toggle** (liquor-store mode): Dutch supermarkets don't sell spirits, so you can include or exclude slijterijen (liquor stores, NL only).
+- **Open-now filter** using each place's OpenStreetMap `opening_hours` (including late-night ranges past midnight, e.g. `Fr-Sa 22:00-05:00`).
 - Live **distance** to the target.
 - One-tap **Apple Maps directions**.
 - **Installable** (PWA, works offline for the app shell).

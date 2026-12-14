@@ -201,6 +201,43 @@ await test('buildQuery shape', () => {
   const c = buildQuery('cannabis', 52.3731, 4.8926, 5000);
   assert.equal((c.match(/around:5000/g) || []).length, 4);
   assert.ok(c.includes('nwr["cannabis:recreational"~"^(yes|only)$"](around:5000,'));
+  // bars / clubs: one filter each, same at every radius and in every country
+  for (const r of [1500, 40000]) {
+    for (const country of ['NL', 'UK']) {
+      const b = buildQuery('bar', 52.3731, 4.8926, r, { country, spiritsOnly: true });
+      assert.equal((b.match(/around:/g) || []).length, 1);
+      assert.ok(b.includes(`nwr["amenity"~"^(bar|pub|biergarten)$"]["access"!="private"](around:${r},`), b);
+      const k = buildQuery('club', 52.3731, 4.8926, r, { country });
+      assert.equal((k.match(/around:/g) || []).length, 1);
+      assert.ok(k.includes(`nwr["amenity"="nightclub"]["access"!="private"](around:${r},`), k);
+    }
+  }
+  assert.equal(queryVariant('bar', 'UK', true), 'base');
+  assert.equal(queryVariant('club', 'NL', true), 'base');
+});
+
+// Fri 2026-12-18 / Sat 19 / Sun 20, Amsterdam (CET)
+await test('evaluateHours: ranges past midnight (bars / clubs)', () => {
+  const [la, lo] = [AMS.lat, AMS.lon];
+  const at = (iso) => new Date(iso);
+  const v = 'Fr-Sa 22:00-05:00';
+  // Saturday 02:00 is open through Friday's range; closes 05:00 Saturday.
+  const sat2 = evaluateHours(v, la, lo, at('2026-12-19T01:00:00Z'));
+  assert.equal(sat2.known, true); assert.equal(sat2.open, true);
+  assert.equal(sat2.closesAt.toISOString(), '2026-12-19T04:00:00.000Z');
+  // Sunday 02:00 via Saturday's range
+  assert.equal(evaluateHours(v, la, lo, at('2026-12-20T01:00:00Z')).open, true);
+  // Friday 02:00: Thursday has no range -> closed
+  assert.equal(evaluateHours(v, la, lo, at('2026-12-18T01:00:00Z')).open, false);
+  // Saturday 06:00 closed, Friday 23:00 open
+  assert.equal(evaluateHours(v, la, lo, at('2026-12-19T05:00:00Z')).open, false);
+  assert.equal(evaluateHours(v, la, lo, at('2026-12-18T22:00:00Z')).open, true);
+  // Typical pub: open past midnight on weekends, written as 24:00+ hours
+  const pub = 'Mo-Th 12:00-01:00; Fr-Sa 12:00-03:00; Su 12:00-24:00';
+  const fri1 = evaluateHours(pub, la, lo, at('2026-12-19T01:30:00Z')); // Sat 02:30
+  assert.equal(fri1.open, true); assert.equal(fri1.closesAt.toISOString(), '2026-12-19T02:00:00.000Z');
+  assert.equal(evaluateHours(pub, la, lo, at('2026-12-17T00:30:00Z')).open, false); // Thu 01:30 (Wed range ends 01:00)
+  assert.equal(evaluateHours('Fr,Sa 23:00-06:00', 51.5, -0.12, at('2026-12-19T03:00:00Z')).open, true); // London Sat 03:00
 });
 
 // ---- findOpenPlaces ----------------------------------------------------------
@@ -546,7 +583,8 @@ await test('matchesQuery agrees with the Overpass filters for many tag combos', 
     'drink:spirits': [undefined, 'yes', 'retail', 'only', 'no'],
     'drink:beer': [undefined, 'yes', 'no'],
     'drink:wine': [undefined, 'retail'],
-    amenity: [undefined, 'coffeeshop', 'cafe', 'fuel'],
+    amenity: [undefined, 'coffeeshop', 'cafe', 'fuel', 'bar', 'pub', 'biergarten', 'nightclub'],
+    access: [undefined, 'private', 'yes'],
     cannabis: [undefined, 'yes', 'only', 'no'],
     'cannabis:recreational': [undefined, 'yes', 'only', 'no'],
   };
@@ -554,18 +592,20 @@ await test('matchesQuery agrees with the Overpass filters for many tag combos', 
   for (const [k, vals] of Object.entries(dims)) {
     combos = combos.flatMap((t) => vals.map((v) => (v === undefined ? t : { ...t, [k]: v })));
   }
-  const cases = [['alcohol', 'base'], ['alcohol', 'uk'], ['alcohol', 'nl-spirits'], ['cannabis', 'base']];
+  const cases = [['alcohol', 'base'], ['alcohol', 'uk'], ['alcohol', 'nl-spirits'], ['cannabis', 'base'], ['bar', 'base'], ['club', 'base']];
   let positives = 0;
+  const perMode = {};
   for (const [mode, variant] of cases) {
     const filters = queryFilters(mode, variant);
     assert.ok(filters.length >= 1);
     for (const tags of combos) {
       const want = filters.some((f) => overpassMatches(f, tags));
-      if (want) positives++;
+      if (want) { positives++; perMode[mode] = (perMode[mode] || 0) + 1; }
       assert.equal(matchesQuery(tags, mode, variant), want, `${mode}/${variant} ${JSON.stringify(tags)}`);
     }
   }
   assert.ok(positives > 1000 && combos.length > 50000, `${positives} / ${combos.length}`);
+  for (const [mode] of cases) assert.ok(perMode[mode] > 100, `${mode}: ${perMode[mode]}`);
 });
 
 await test('tileKeysFor: bbox keys incl. negative lon (UK west)', () => {
@@ -796,8 +836,74 @@ await test('toPlaces: maxDistance skips far elements before evaluating hours', (
   assert.deepEqual(near.map((p) => p.id), all.filter((p) => p.distance <= 1000).map((p) => p.id));
 });
 
+// ---- bars & clubs ------------------------------------------------------------
+function nightFixture(o = AMS) {
+  const p = (m) => offAt(o, m.n || 0, m.e || 0);
+  return [
+    { type: 'node', id: 501, ...p({ n: 100 }), tags: { amenity: 'pub', name: 'De Kroeg', opening_hours: 'Mo-Su 12:00-03:00' } },
+    { type: 'node', id: 502, ...p({ n: 50 }), tags: { amenity: 'bar', name: 'Private bar', access: 'private', opening_hours: '24/7' } },
+    { type: 'way', id: 503, center: p({ e: 300 }), tags: { amenity: 'bar', name: 'Cocktailbar', opening_hours: 'Tu-Su 17:00-03:00' } },
+    { type: 'node', id: 504, ...p({ e: 400 }), tags: { amenity: 'biergarten', name: 'Biergarten', opening_hours: 'Apr-Sep 12:00-23:00' } },
+    { type: 'node', id: 505, ...p({ n: -200 }), tags: { amenity: 'nightclub', name: 'Club Nacht', opening_hours: 'Fr-Sa 23:00-06:00' } },
+    { type: 'node', id: 506, ...p({ n: -600 }), tags: { amenity: 'nightclub', name: 'Club Week', opening_hours: 'We-Su 22:00-05:00' } },
+    { type: 'node', id: 507, ...p({ n: 30 }), tags: { shop: 'alcohol', name: 'Slijterij', opening_hours: '24/7' } },
+    { type: 'node', id: 508, ...p({ n: 40 }), tags: { amenity: 'cafe', name: 'Cafe', opening_hours: '24/7' } },
+    { type: 'node', id: 509, ...p({ n: 60 }), tags: { amenity: 'nightclub', name: 'Members only', access: 'private', opening_hours: '24/7' } },
+  ];
+}
+// Sat 2026-12-19 02:00 Amsterdam
+const SAT_02 = new Date('2026-12-19T01:00:00Z');
+
+await test('bar mode (tiles): bars/pubs/biergartens only, no access=private, past-midnight hours', async () => {
+  reset();
+  tileServer = serveTiles([...overpassFixture(), ...nightFixture()]);
+  const res = await findOpenPlaces({ ...AMS, mode: 'bar', now: SAT_02, spiritsOnly: true });
+  assert.equal(res.source, 'tiles');
+  assert.equal(calls.length, 0);
+  assert.deepEqual(res.places.map((p) => p.name), ['De Kroeg', 'Cocktailbar']); // biergarten closed in Dec
+  assert.deepEqual(res.places.map((p) => p.kind), ['Pub', 'Bar']);
+  assert.equal(res.places[0].closesAt.toISOString(), '2026-12-19T02:00:00.000Z');
+  // Wednesday 20:00: biergarten still closed (season), both bars open
+  const wed = await findOpenPlaces({ ...AMS, mode: 'bar', now: WED_20 });
+  assert.deepEqual(wed.places.map((p) => p.name), ['De Kroeg', 'Cocktailbar']);
+  const summer = await findOpenPlaces({ ...AMS, mode: 'bar', now: new Date('2026-07-15T12:00:00Z') });
+  assert.ok(summer.places.some((p) => p.kind === 'Beer garden'));
+});
+
+await test('club mode (tiles): nightclubs only; Saturday 02:00 open via Friday range', async () => {
+  reset();
+  tileServer = serveTiles([...overpassFixture(), ...nightFixture()]);
+  const res = await findOpenPlaces({ ...AMS, mode: 'club', now: SAT_02 });
+  assert.deepEqual(res.places.map((p) => p.name), ['Club Nacht', 'Club Week']);
+  assert.ok(res.places.every((p) => p.kind === 'Nightclub'));
+  // Tuesday 23:00: nothing open within 40 km
+  const tue = await findOpenPlaces({ ...AMS, mode: 'club', now: new Date('2026-12-15T22:00:00Z') });
+  assert.equal(tue.places.length, 0);
+  assert.equal(tue.radiusUsed, 40000);
+  assert.equal(calls.length, 0);
+});
+
+await test('bar / club modes (Overpass) in the UK; alcohol mode ignores bars', async () => {
+  reset();
+  responder = () => nightFixture(LDN);
+  const bar = await findOpenPlaces({ ...LDN, mode: 'bar', now: SAT_02 });
+  assert.equal(bar.country, 'UK');
+  assert.equal(bar.source, 'overpass');
+  assert.deepEqual(bar.places.map((p) => p.name), ['De Kroeg', 'Cocktailbar']);
+  assert.ok(calls[0].query.includes('["amenity"~"^(bar|pub|biergarten)$"]'));
+  const club = await findOpenPlaces({ ...LDN, mode: 'club', now: SAT_02 });
+  assert.deepEqual(club.places.map((p) => p.name), ['Club Nacht', 'Club Week']);
+  assert.ok(calls.at(-1).query.includes('["amenity"="nightclub"]'));
+  const shops = await findOpenPlaces({ ...LDN, mode: 'alcohol', now: SAT_02 });
+  assert.deepEqual(shops.places.map((p) => p.name), ['Slijterij']);
+  responder = () => overpassFixture();
+});
+
 await test('MODES exported', () => {
-  assert.deepEqual(Object.keys(MODES), ['alcohol', 'cannabis']);
+  assert.deepEqual(Object.keys(MODES), ['alcohol', 'cannabis', 'bar', 'club']);
+  assert.deepEqual(Object.values(MODES).map((m) => m.label), ['Liquor store', 'Coffeeshop', 'Bar / pub', 'Club']);
+  assert.deepEqual(MODES.bar.countries, ['NL', 'UK']);
+  assert.deepEqual(MODES.club.countries, ['NL', 'UK']);
 });
 
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
