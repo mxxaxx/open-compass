@@ -920,3 +920,16 @@ details.foot summary::-webkit-details-marker { display:none; }
   .chip-switch:hover { color:var(--text-2); background:none; }
   .mode-select:hover { color:var(--brass-hi); }
 }
+
+/* Bar / club place picker (theme-neutral: inherits colours, sits under the place name) */
+.place-pick { display:inline-flex; align-items:center; gap:8px; position:relative; margin:4px 0 2px; max-width:100%;
+  font-size:13px; color:var(--muted, #9aa0aa); }
+.place-pick[hidden] { display:none; }
+.place-pick-label { white-space:nowrap; letter-spacing:.04em; }
+.place-select { -webkit-appearance:none; appearance:none; min-width:0; max-width:220px; height:30px; padding:0 26px 0 10px;
+  border:1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius:999px; background:transparent;
+  color:var(--text, #eee); font:inherit; font-size:14px; text-overflow:ellipsis; cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23999' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat; background-position:right 10px center; background-size:10px 7px; }
+.place-select:focus-visible { outline:2px solid var(--accent, #fff); outline-offset:2px; }
+.place-select option { background:#11141b; color:#eee; }
