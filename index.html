@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Open Compass</title>
   <meta name="description" content="Points you to the nearest shop that is open right now.">
-  <meta name="theme-color" content="#0d0f12">
+  <meta name="theme-color" content="#090b0f">
   <meta name="color-scheme" content="dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -35,17 +35,16 @@
         </button>
         <span class="seg-thumb" aria-hidden="true"></span>
       </div>
+      <div class="filters" id="filters">
+        <button class="chip-switch" id="spirits" type="button" role="switch" aria-checked="false" aria-label="Hard liquor only" aria-describedby="spirits-hint">
+          <span class="chip-emoji" aria-hidden="true">🥃</span><span>Spirits</span><span class="knob" aria-hidden="true"></span>
+        </button>
+      </div>
       <button class="icon-btn" id="refresh" type="button" aria-label="Refresh" hidden>
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
     </header>
-
-    <div class="filters" id="filters">
-      <button class="chip-switch" id="spirits" type="button" role="switch" aria-checked="false" aria-describedby="spirits-hint">
-        <span class="chip-emoji" aria-hidden="true">🥃</span><span>Hard liquor only</span><span class="knob" aria-hidden="true"></span>
-      </button>
-      <p class="filter-hint" id="spirits-hint" hidden>Slijterijen only — Dutch supermarkets don't sell spirits</p>
-    </div>
+    <p class="filter-hint" id="spirits-hint" hidden>Slijterijen only — Dutch supermarkets don't sell spirits</p>
 
     <main class="stage">
       <div class="dial-wrap">
@@ -63,6 +62,7 @@
             <circle class="ring-outer" r="197" fill="none"/>
             <circle class="ring-fine" r="186" fill="none" pathLength="360"/>
             <circle class="ring-inner" r="146" fill="none"/>
+            <g class="rose"><g transform="rotate(0)"><path class="rose-lt" d="M0 -112 L13 -13 L0 0Z"/><path class="rose-dk" d="M0 -112 L-13 -13 L0 0Z"/></g><g transform="rotate(45)"><path class="rose-lt" d="M0 -70 L9 -9 L0 0Z"/><path class="rose-dk" d="M0 -70 L-9 -9 L0 0Z"/></g><g transform="rotate(90)"><path class="rose-lt" d="M0 -112 L13 -13 L0 0Z"/><path class="rose-dk" d="M0 -112 L-13 -13 L0 0Z"/></g><g transform="rotate(135)"><path class="rose-lt" d="M0 -70 L9 -9 L0 0Z"/><path class="rose-dk" d="M0 -70 L-9 -9 L0 0Z"/></g><g transform="rotate(180)"><path class="rose-lt" d="M0 -112 L13 -13 L0 0Z"/><path class="rose-dk" d="M0 -112 L-13 -13 L0 0Z"/></g><g transform="rotate(225)"><path class="rose-lt" d="M0 -70 L9 -9 L0 0Z"/><path class="rose-dk" d="M0 -70 L-9 -9 L0 0Z"/></g><g transform="rotate(270)"><path class="rose-lt" d="M0 -112 L13 -13 L0 0Z"/><path class="rose-dk" d="M0 -112 L-13 -13 L0 0Z"/></g><g transform="rotate(315)"><path class="rose-lt" d="M0 -70 L9 -9 L0 0Z"/><path class="rose-dk" d="M0 -70 L-9 -9 L0 0Z"/></g><circle class="rose-ring" r="40"/></g>
             <g id="ticks"></g>
             <g class="intercard">
               <circle cx="0" cy="-130" r="3" transform="rotate(45)"/>
@@ -79,7 +79,7 @@
             </g>
           </svg>
           <div class="arrow" id="arrow" aria-hidden="true">
-            <svg viewBox="-60 -150 120 300">
+            <svg viewBox="-60 -150 120 300"><defs><linearGradient id="arrow-grad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff1c8"/><stop offset=".48" stop-color="var(--accent)"/><stop offset=".52" stop-color="var(--accent-deep)"/><stop offset="1" stop-color="var(--accent-deep)"/></linearGradient></defs>
               <path class="arrow-body" d="M0 -138 L52 -40 L19 -40 L19 92 Q19 104 7 104 L-7 104 Q-19 104 -19 92 L-19 -40 L-52 -40 Z"/>
               <path class="arrow-shine" d="M0 -120 L36 -48 L0 -48 Z"/>
             </svg>
@@ -131,10 +131,13 @@
 
     <p class="sr-only" id="sr" aria-live="polite" aria-atomic="true"></p>
 
-    <footer class="foot">
-      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Data © OpenStreetMap contributors</a>
-      <span class="age">18+ only · drink &amp; smoke responsibly</span>
-    </footer>
+    <details class="foot">
+      <summary aria-label="About and data credits"><span aria-hidden="true">i</span></summary>
+      <div class="foot-body">
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Data © OpenStreetMap contributors</a>
+        <span class="age">18+ only · drink &amp; smoke responsibly</span>
+      </div>
+    </details>
   </div>
 </body>
 </html>

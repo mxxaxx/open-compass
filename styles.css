@@ -780,3 +780,153 @@ body[data-state="error"] .msg-emoji {
   .btn-primary:active, .btn-dir:active, .alt:active, .chip-switch:active,
   .icon-btn:active, .seg-btn:active, .note[data-action="compass"]:active { transform: none; }
 }
+
+/* ==========================================================================
+   Lead Round 3 — "Navigator": brass ship's compass + typography-led layout.
+   From owner votes: approved Brass instrument (explore the pirate aesthetic,
+   lose the pill "levers") and Typography-led (explore further); keep the real
+   compass. Dropped: glass, neon, plain disc, full-screen arrow, start-on-dial.
+   ========================================================================== */
+:root {
+  --bg:#090b0f;
+  --text:#f2e9d8; --text-2:#cdbfa3; --muted:#988b73;
+  --brass:#d9b56a; --brass-hi:#f6e2a8; --brass-lo:#7a5523;
+  --hair:rgba(217,181,106,.16);
+  --serif: ui-serif, "New York", "Iowan Old Style", "Palatino", Georgia, serif;
+  --accent-deep:#b87710;
+}
+body[data-mode="cannabis"] { --accent-deep:#1f9a57; }
+body {
+  background:
+    radial-gradient(110% 70% at 50% 22%, #121722, transparent 70%),
+    #090b0f;
+}
+/* faint chart grid, like a sea chart under the compass */
+body::before {
+  inset:0; height:auto;
+  background:
+    radial-gradient(closest-side at 50% 30%, rgba(217,181,106,.08), transparent 75%),
+    repeating-linear-gradient(0deg, rgba(217,181,106,.025) 0 1px, transparent 1px 44px),
+    repeating-linear-gradient(90deg, rgba(217,181,106,.025) 0 1px, transparent 1px 44px);
+  -webkit-mask: radial-gradient(90% 60% at 50% 30%, #000 30%, transparent 85%);
+          mask: radial-gradient(90% 60% at 50% 30%, #000 30%, transparent 85%);
+}
+
+/* ---- top: plain text tabs + Spirits, no pill levers ---- */
+.top { gap:18px; align-items:flex-end; padding-bottom:8px; border-bottom:1px solid var(--hair); }
+.seg { flex:none; background:none; border:0; box-shadow:none; padding:0; grid-template-columns:auto auto; gap:20px; }
+.seg-thumb, .seg-emoji, .chip-emoji, .chip-switch .knob { display:none; }
+.seg-btn, .chip-switch {
+  height:34px; padding:0; border:0; border-radius:0; background:none;
+  font-family:var(--serif); font-size:17px; font-weight:500; letter-spacing:0; color:var(--muted);
+}
+.seg-btn[aria-checked="true"] { color:var(--text); box-shadow:inset 0 -2px 0 var(--brass); }
+.filters { margin:0 0 0 auto; display:block; flex:none; }
+body[data-mode="cannabis"] .filters { display:none; }
+.chip-switch { font-style:italic; }
+.chip-switch[aria-checked="true"] { color:var(--brass-hi); background:none; border:0; box-shadow:inset 0 -2px 0 var(--brass); }
+.icon-btn { width:34px; height:34px; border:0; background:none; color:var(--brass); margin-left:-6px; }
+body[data-mode="cannabis"] .icon-btn { margin-left:auto; }
+.filter-hint { margin:6px 0 0; font-family:var(--serif); font-style:italic; font-size:12px; color:var(--muted); text-align:left; }
+body[data-mode="alcohol"], body[data-mode="cannabis"] { --dial: min(82vw, 39dvh, 400px); }
+body[data-mode="alcohol"][data-spirits-hint] { --dial: min(82vw, 36dvh, 400px); }
+.stage, body[data-mode="alcohol"] .stage { padding-top:2.6dvh; }
+
+/* ---- the instrument: brass bezel, compass rose, engraved letters ---- */
+.dial-wrap {
+  background:conic-gradient(from 200deg, #6d4c1d, #f3d58e, #a37630, #f6dfa0, #7a5523, #e8c57a, #8a6229, #f3d58e, #6d4c1d);
+  box-shadow:0 34px 60px -14px rgba(0,0,0,.85), 0 0 0 1px #000, inset 0 0 0 1px rgba(255,255,255,.35), 0 0 90px -20px rgba(217,181,106,.25);
+}
+.dial { inset:3.2%; }
+.dial-svg .face { fill:#0c1018; }
+.dial-svg .ring-outer { stroke:#000; stroke-width:5; }
+.dial-svg .ring-fine { stroke:#c9a35b; stroke-width:7; opacity:.7; }
+.dial-svg .ring-inner { stroke:rgba(201,163,91,.3); stroke-width:1; }
+.dial-svg .intercard { display:none; }
+.rose .rose-lt { fill:rgba(217,181,106,.16); }
+.rose .rose-dk { fill:rgba(217,181,106,.07); }
+.rose .rose-ring { fill:none; stroke:rgba(217,181,106,.16); stroke-width:1; }
+#ticks line { stroke:#7d6840; }
+#ticks line.major { stroke:#e8cf96; }
+#ticks line.north { stroke:#d9533f; }
+.dial-svg .north-mark { fill:#d9533f; }
+.cardinals text { fill:#d8bd83; font-family:var(--serif); font-weight:500; }
+.cardinals .card-n { fill:#f6e7c4; font-weight:700; }
+.glass { inset:3.2%;
+  background:radial-gradient(80% 50% at 35% 4%, rgba(255,255,255,.10), transparent 60%);
+  box-shadow:inset 0 6px 14px rgba(0,0,0,.75), inset 0 0 40px rgba(0,0,0,.55); }
+.lubber { background:var(--brass-hi); top:-16px; }
+.arrow-body { fill:url(#arrow-grad); stroke:#1d1305; stroke-width:2;
+  filter:drop-shadow(0 0 14px rgba(var(--accent-rgb), .35)) drop-shadow(0 7px 7px rgba(0,0,0,.6)); }
+.arrow-shine { display:none; }
+.hub { width:10%; height:10%; border:1px solid #000;
+  background:radial-gradient(circle at 35% 30%, #fbe7b0, #b98a3c 50%, #5e4119);
+  box-shadow:0 3px 8px rgba(0,0,0,.7); }
+
+/* ---- typography-led text, left-aligned ---- */
+.panel { align-items:stretch; text-align:left; }
+.view-result, .view-idle { align-items:flex-start; }
+.distance {
+  justify-content:flex-start; gap:8px;
+  font-family:var(--serif); font-size:clamp(76px, 26vw, 112px); font-weight:300;
+  letter-spacing:-.045em; line-height:.86;
+}
+.distance .unit { font-style:italic; font-weight:400; font-size:.3em; color:var(--brass); letter-spacing:0; }
+.place-name { margin-top:10px; font-family:var(--serif); font-size:24px; font-weight:600; letter-spacing:-.01em; }
+.place-meta { justify-content:flex-start; margin-top:5px; gap:8px; font-size:12px; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); }
+.open-pill, .open-pill.soon, .open-pill.unknown { padding:0; background:none; box-shadow:none; font-size:12px; font-weight:650; }
+.open-pill { color:var(--accent); }
+.place-addr { margin-top:4px; font-size:13px; }
+.btn-dir {
+  margin-top:14px; height:auto; padding:0 0 3px; gap:7px;
+  border:0; border-radius:0; background:none; border-bottom:1.5px solid var(--brass);
+  color:var(--brass-hi); font-size:12.5px; font-weight:700; letter-spacing:.14em; text-transform:uppercase;
+}
+.btn-dir svg { width:12px; height:12px; }
+.btn-dir:active { background:none; }
+.alts { gap:0; margin-top:16px; }
+.alt { border:0; border-top:1px solid var(--hair); border-radius:0; background:none; min-height:52px; padding:9px 0; }
+.alt:active { background:rgba(217,181,106,.04); }
+.alt-arrow { width:20px; height:20px; padding:0; background:none; color:var(--brass); }
+.alt-name { font-family:var(--serif); font-weight:600; font-size:16.5px; }
+.alt-name small { font-family:var(--font); font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; }
+.alt-dist { font-family:var(--serif); font-weight:300; font-size:22px; letter-spacing:-.02em; color:var(--text); }
+
+/* start screen */
+.title { font-family:var(--serif); font-size:40px; font-weight:400; letter-spacing:-.03em; line-height:1.02; text-align:left; }
+.title em { font-style:italic; color:var(--brass-hi); }
+.sub { margin:8px 0 18px; font-size:15px; color:var(--text-2); text-align:left; }
+.btn-primary {
+  min-width:0; height:50px; padding:0 30px; border-radius:2px;
+  background:linear-gradient(180deg, #f6dfa0, #c9a35b 55%, #8c6427); color:#22170a;
+  font-family:var(--serif); font-size:18px; font-weight:600; letter-spacing:.02em;
+  box-shadow:0 10px 24px -6px rgba(185,138,60,.45), inset 0 1px 0 rgba(255,255,255,.6), inset 0 -2px 0 rgba(0,0,0,.25);
+}
+.fine { text-align:left; font-size:11.5px; }
+.busy-text { font-family:var(--serif); font-style:italic; font-weight:400; color:var(--text-2); }
+
+/* calm states */
+.view-msg { align-items:flex-start; text-align:left; }
+.msg-emoji { width:auto; height:auto; background:none; border:0; box-shadow:none; font-size:28px; }
+.msg-title { font-family:var(--serif); font-weight:600; }
+body[data-state="error"] .msg-title { color:var(--text); }
+body[data-state="error"] .msg-emoji { background:none; }
+.view-msg .btn-primary { height:44px; font-size:16px; }
+.note { align-self:flex-start; background:none; border:0; padding-left:0; font-family:var(--serif); font-style:italic; }
+.note[data-action="compass"] { border:0; background:none; padding:0 0 2px; min-height:0; border-bottom:1.5px solid var(--accent); border-radius:0; }
+
+/* (i) replaces the footer */
+details.foot { display:block; padding-top:6px; white-space:normal; text-align:left; }
+details.foot summary { list-style:none; display:inline-grid; place-items:center; width:28px; height:28px; border-radius:50%;
+  border:1px solid var(--hair); color:var(--brass); font:italic 600 14px/1 var(--serif); cursor:pointer; }
+details.foot summary::-webkit-details-marker { display:none; }
+.foot-body { display:flex; flex-wrap:wrap; column-gap:14px; padding-top:6px; font-size:11px; color:var(--muted); }
+
+@media (max-height: 700px) {
+  body[data-mode="alcohol"], body[data-mode="cannabis"] { --dial: min(72vw, 33dvh, 400px); }
+  .distance { font-size:64px; }
+  .title { font-size:32px; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .seg-btn:not([aria-checked="true"]):hover, .chip-switch:hover { color:var(--text-2); background:none; }
+}
