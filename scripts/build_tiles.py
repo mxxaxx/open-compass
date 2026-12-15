@@ -27,7 +27,7 @@ TILE_SIZE = 0.25
 KEEP_TAGS = (
     'name', 'brand', 'shop', 'amenity', 'opening_hours', 'alcohol',
     'drink:spirits', 'drink:beer', 'drink:wine',
-    'cannabis', 'cannabis:recreational', 'cannabis:cbd', 'access',
+    'cannabis', 'cannabis:recreational', 'cannabis:cbd', 'access', 'tobacco', 'vending',
     'addr:street', 'addr:housenumber', 'addr:postcode', 'addr:city',
 )
 # Extra (non-OSM) elements keep these too; `source` marks where they came from (e.g. 'overture').
@@ -49,6 +49,27 @@ CANNABIS_YES = {'yes', 'retail', 'only'}
 CANNABIS_REC_YES = {'yes', 'only'}
 # Bar / club modes; access=private is filtered client-side (the tag is kept).
 VENUE_AMENITIES = {'bar', 'pub', 'biergarten', 'nightclub'}
+# Cigarettes mode (data.js): the union over countries of what may sell cigarettes; data.js narrows
+# it per country (NL: tobacco shops, tobacco=yes, Primera/AKO, newsagents; UK: + small shops and
+# fuel; DE/other: + cigarette vending machines).
+TOBACCO_YES = {'yes', 'only', 'retail'}
+CIG_SHOPS = {'newsagent', 'kiosk', 'convenience', 'supermarket', 'alcohol'}
+CIG_BRANDS = {'primera', 'ako'}  # NL tobacco/newsagent chains, matched on brand (case-insensitive)
+VENDING_RE = re.compile(r'(^|;)\s*(cigarettes|tobacco)\s*(;|$)')
+
+
+def is_cigarette_candidate(tags):
+    """Places the cigarettes mode can show in any country (tobacco=no never)."""
+    if tags.get('tobacco') == 'no':
+        return False
+    shop = tags.get('shop')
+    amenity = tags.get('amenity')
+    if shop and (shop == 'tobacco' or shop in CIG_SHOPS or tags.get('tobacco') in TOBACCO_YES
+                 or (tags.get('brand') or '').lower() in CIG_BRANDS):
+        return True
+    if amenity == 'fuel':
+        return True
+    return amenity == 'vending_machine' and bool(VENDING_RE.search(tags.get('vending') or ''))
 
 
 def included(tags):
@@ -70,7 +91,7 @@ def included(tags):
         return True
     if tags.get('cannabis:recreational') in CANNABIS_REC_YES:
         return True
-    return False
+    return is_cigarette_candidate(tags)
 
 
 def keep_tags(tags):
@@ -268,6 +289,13 @@ def kind_of(tags):
         return 'bar'
     if tags.get('shop') in ('supermarket', 'convenience'):
         return 'grocery'
+    # Cigarettes mode: tobacconists, fuel stations and vending machines are not liquor stores.
+    if tags.get('shop') == 'tobacco' or (tags.get('brand') or '').lower() in CIG_BRANDS:
+        return 'tobacco'
+    if amenity == 'fuel' and not tags.get('shop'):
+        return 'fuel'
+    if amenity == 'vending_machine':
+        return 'vending'
     return 'liquor'
 
 
@@ -356,7 +384,7 @@ def tile_element(el):
 # Per-mode tiles (TILES.md "Per-mode tiles"): tiles/<mode>/<key>.json hold only the elements a
 # mode can use, so e.g. club mode downloads a few nightclubs instead of every shop and pub.
 # Each is a superset of what data.js matchesQuery() selects for that mode in any variant.
-MODE_NAMES = ('alcohol', 'cannabis', 'bar', 'club')
+MODE_NAMES = ('alcohol', 'cannabis', 'bar', 'club', 'cigarettes')
 
 
 def modes_of(tags):
@@ -377,6 +405,8 @@ def modes_of(tags):
         modes.append('bar')
     if amenity == 'nightclub':
         modes.append('club')
+    if is_cigarette_candidate(tags):
+        modes.append('cigarettes')
     return modes
 
 
@@ -431,7 +461,19 @@ def _venue_tags(t):
     return {'amenity': t['amenity']}
 
 
-MODE_TAGS = {'alcohol': _alcohol_tags, 'cannabis': _cannabis_tags, 'bar': _venue_tags, 'club': _venue_tags}
+def _cigarette_tags(t):
+    """Cigarettes mode: what the per-country rules read. brand is always kept (Primera/AKO and
+    the UK brand exclusions match on it), not only as the name fallback."""
+    if not is_cigarette_candidate(t):
+        return None  # includes tobacco=no
+    out = {k: t[k] for k in ('shop', 'amenity', 'tobacco', 'brand') if k in t}
+    if t.get('amenity') == 'vending_machine' and 'vending' in t:
+        out['vending'] = t['vending']
+    return out
+
+
+MODE_TAGS = {'alcohol': _alcohol_tags, 'cannabis': _cannabis_tags, 'bar': _venue_tags, 'club': _venue_tags,
+             'cigarettes': _cigarette_tags}
 
 
 def mode_element(el, mode):

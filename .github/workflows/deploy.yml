@@ -128,8 +128,9 @@ jobs:
             mv "$f.part" "$f"
             osmium fileinfo -g header.option.osmosis_replication_timestamp "$f" || true
             osmium tags-filter "$f" \
-              'nwr/shop=alcohol,wine,beverages,supermarket,convenience,cannabis,newsagent,kiosk,deli' \
-              'nwr/amenity=coffeeshop,bar,pub,biergarten,nightclub' 'nwr/cannabis' 'nwr/cannabis:recreational' 'nwr/drink:spirits' \
+              'nwr/shop=alcohol,wine,beverages,supermarket,convenience,cannabis,newsagent,kiosk,deli,tobacco' \
+              'nwr/amenity=coffeeshop,bar,pub,biergarten,nightclub,fuel,vending_machine' 'nwr/cannabis' 'nwr/cannabis:recreational' 'nwr/drink:spirits' \
+              'nwr/tobacco' 'nwr/brand=Primera,AKO,Ako' \
               --overwrite -o "$RUNNER_TEMP/filtered/$r.osm.pbf" || return 1
             rm -f "$f"
           }

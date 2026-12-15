@@ -17,9 +17,29 @@ import build_tiles  # noqa: E402
 
 # Same expressions as the workflow's `osmium tags-filter` step.
 FILTER_EXPRS = [
-    'nwr/shop=alcohol,wine,beverages,supermarket,convenience,cannabis,newsagent,kiosk,deli',
-    'nwr/amenity=coffeeshop,bar,pub,biergarten,nightclub', 'nwr/cannabis', 'nwr/cannabis:recreational', 'nwr/drink:spirits',
+    'nwr/shop=alcohol,wine,beverages,supermarket,convenience,cannabis,newsagent,kiosk,deli,tobacco',
+    'nwr/amenity=coffeeshop,bar,pub,biergarten,nightclub,fuel,vending_machine', 'nwr/cannabis',
+    'nwr/cannabis:recreational', 'nwr/drink:spirits', 'nwr/tobacco', 'nwr/brand=Primera,AKO,Ako',
 ]
+
+
+def client_has_cigarettes():
+    """data.js gained the cigarettes mode together with these tiles; until a checkout's data.js has it,
+    the client comparisons below leave that mode out."""
+    with open(os.path.join(ROOT, 'data.js'), encoding='utf-8') as f:
+        return 'cigarettes' in f.read()
+
+
+# Tag combinations around the cigarettes mode, for the data.js comparisons.
+CIG_AXES = {
+    'shop': [None, 'tobacco', 'newsagent', 'kiosk', 'convenience', 'supermarket', 'alcohol', 'wine', 'books',
+             'gift', 'deli'],
+    'amenity': [None, 'fuel', 'vending_machine', 'bar'],
+    'tobacco': [None, 'yes', 'only', 'retail', 'no'],
+    'vending': [None, 'cigarettes', 'drinks;tobacco', 'drinks', 'cigarettes_papers'],
+    'brand': [None, 'Primera', 'ako', 'Shell', 'Tesco'],
+    'alcohol': [None, 'no'],
+}
 
 
 def node(i, lat, lon, **tags):
@@ -53,10 +73,22 @@ OSM = '\n'.join([
     node(13, 52.34, 4.54, amenity='nightclub', name='Club'),
     node(14, 52.1234567, -1.7654321, shop='alcohol', addr__street='High St', addr__housenumber='1',
          addr__postcode='SW1A 1AA', addr__city='Town'),                      # rounding; postcode dropped
-    # excluded nodes
+    # cigarettes mode only (no alcohol)
     node(20, 52.0, 4.0, shop='supermarket', alcohol='no'),
     node(21, 52.0, 4.0, shop='newsagent'),
     node(22, 52.0, 4.0, shop='kiosk', drink__beer='no'),
+    node(30, 52.05, 4.05, shop='tobacco', name='Tabak', vending='cigarettes'),   # vending dropped (no machine)
+    node(31, 52.06, 4.06, shop='books', brand='Primera', name='Primera Centrum'),
+    node(32, 52.07, 4.07, amenity='fuel', name='Shell', brand='Shell'),
+    node(33, 52.08, 4.08, amenity='vending_machine', vending='drinks; cigarettes', operator='x'),
+    node(34, 52.09, 4.09, shop='gift', tobacco='retail'),
+    # excluded nodes
+    node(40, 52.0, 4.0, shop='tobacco', tobacco='no'),
+    node(41, 52.0, 4.0, amenity='fuel', tobacco='no'),
+    node(42, 52.0, 4.0, amenity='vending_machine', vending='cigarettes_papers;drinks'),
+    node(43, 52.0, 4.0, brand='Primera'),                                    # no shop
+    node(44, 52.0, 4.0, shop='gift', tobacco='no'),
+    node(45, 52.0, 4.0, shop='books', brand='Bruna'),
     node(23, 52.0, 4.0, drink__spirits='yes'),                               # no shop
     node(24, 52.0, 4.0, shop='bakery'),
     node(25, 52.0, 4.0, cannabis='no'),
@@ -84,7 +116,7 @@ OSM = '\n'.join([
     '</osm>',
 ])
 
-EXPECTED = {('node', i) for i in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14)} | {('way', 200), ('way', 201), ('relation', 300)}
+EXPECTED = {('node', i) for i in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 21, 22, 30, 31, 32, 33, 34)} | {('way', 200), ('way', 201), ('relation', 300)}
 
 
 class BuildTilesTest(unittest.TestCase):
@@ -147,6 +179,9 @@ class BuildTilesTest(unittest.TestCase):
         k, r = els[('relation', 300)]
         self.assertEqual((r['lat'], r['lon']), (53.05, 6.05))
         self.assertEqual(r['tags'], {'shop': 'alcohol', 'name': 'Big'})  # 'type' dropped
+        self.assertEqual(els[('node', 30)][1]['tags'], {'shop': 'tobacco', 'name': 'Tabak', 'vending': 'cigarettes'})
+        self.assertEqual(els[('node', 33)][1]['tags'], {'amenity': 'vending_machine', 'vending': 'drinks; cigarettes'})
+        self.assertEqual(els[('node', 34)][1]['tags'], {'shop': 'gift', 'tobacco': 'retail'})
         # minified
         with open(os.path.join(self.out, '209_19.json')) as f:
             self.assertNotIn(' ', f.read().replace('Slijterij', ''))
@@ -174,6 +209,18 @@ class BuildTilesTest(unittest.TestCase):
         self.assertEqual(by_mode['club'], {('node', 13)})
         self.assertEqual(by_mode['alcohol'], {('node', i) for i in (1, 2, 3, 4, 9, 14)}
                          | {('way', 200), ('way', 201), ('relation', 300)})
+        self.assertEqual(by_mode['cigarettes'], {('node', i) for i in (1, 2, 3, 9, 14, 20, 21, 22, 30, 31, 32, 33, 34)}
+                         | {('way', 200), ('relation', 300)})
+        # Slim cigarette elements: the matching tags, brand kept even next to a name.
+        tile = {(e['type'], e['id']): e for k in meta['modes']['cigarettes']
+                for e in json.load(open(os.path.join(self.out, 'cigarettes', f'{k}.json')))['elements']}
+        self.assertEqual(tile[('node', 30)]['tags'], {'shop': 'tobacco', 'name': 'Tabak'})
+        self.assertEqual(tile[('node', 31)]['tags'], {'shop': 'books', 'brand': 'Primera', 'name': 'Primera Centrum'})
+        self.assertEqual(tile[('node', 32)]['tags'], {'amenity': 'fuel', 'brand': 'Shell', 'name': 'Shell'})
+        self.assertEqual(tile[('node', 33)]['tags'], {'amenity': 'vending_machine', 'vending': 'drinks; cigarettes'})
+        self.assertEqual(tile[('node', 2)]['tags'], {
+            'shop': 'supermarket', 'brand': 'Tesco', 'name': 'Tesco', 'opening_hours': 'Mo-Su 06:00-23:00',
+            'addr:city': 'London'})
 
     @unittest.skipUnless(shutil.which('node'), 'node not installed')
     def test_modes_of_covers_client_filter(self):
@@ -191,22 +238,29 @@ class BuildTilesTest(unittest.TestCase):
             'access': [None, 'private'],
         }
         combos = [{k: v for k, v in zip(axes, vals) if v is not None} for vals in itertools.product(*axes.values())]
+        cig = client_has_cigarettes()
+        if cig:
+            combos += [{k: v for k, v in zip(CIG_AXES, vals) if v is not None}
+                       for vals in itertools.product(*CIG_AXES.values())]
         script = (
             "import('./data.js').then(({ matchesQuery }) => {"
-            " const combos = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+            " const [combos, cig] = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
             " const V = { alcohol: ['base', 'uk', 'nl-spirits'], cannabis: ['base'], bar: ['base'], club: ['base'] };"
+            " if (cig) V.cigarettes = ['base', 'nl'];"
             " console.log(JSON.stringify(combos.map((t) => Object.keys(V)"
             "   .filter((m) => V[m].some((v) => matchesQuery(t, m, v))))));"
             "});")
-        res = subprocess.run(['node', '-e', script], input=json.dumps(combos), cwd=ROOT,
+        res = subprocess.run(['node', '-e', script], input=json.dumps([combos, cig]), cwd=ROOT,
                              capture_output=True, text=True, check=True)
         client = json.loads(res.stdout)
         self.assertEqual(len(client), len(combos))
         for tags, modes in zip(combos, client):
-            if not build_tiles.included(tags):
+            mine = set(build_tiles.modes_of(tags))
+            if not cig:
+                mine.discard('cigarettes')
+            if not build_tiles.included(tags) or not mine:
                 self.assertEqual(modes, [], tags)
                 continue
-            mine = set(build_tiles.modes_of(tags))
             self.assertTrue(set(modes) <= mine, (tags, modes, mine))
             # Tight: only bar/club keep access=private elements the client drops.
             extra = mine - set(modes)
@@ -264,6 +318,19 @@ class BuildTilesTest(unittest.TestCase):
             el = {'type': rnd.choice(['node', 'overture']), 'id': i, 'lat': lat + 0.001, 'lon': lon, 'tags': tags}
             for mode in build_tiles.modes_of(tags):
                 cases.append([mode, lat, lon, el, build_tiles.mode_element(el, mode)])
+        if client_has_cigarettes():
+            cig_axes = {**CIG_AXES, 'name': [None, 'N', 'Primera Centrum'], 'access': [None, 'private'],
+                        'source': [None, 'overture']}
+            for i, vals in enumerate(rnd.sample(list(itertools.product(*cig_axes.values())), 6000), 10 ** 6):
+                tags = {k: v for k, v in zip(cig_axes, vals) if v is not None}
+                tags.update({'opening_hours': 'Mo-Su 10:00-20:00', 'addr:street': 'S', 'addr:city': 'C'})
+                if 'cigarettes' not in build_tiles.modes_of(tags):
+                    continue
+                lat, lon = pts[i % 3]
+                el = {'type': rnd.choice(['node', 'overture']), 'id': i, 'lat': lat + 0.001, 'lon': lon, 'tags': tags}
+                cases.append(['cigarettes', lat, lon, el, build_tiles.mode_element(el, 'cigarettes')])
+        else:
+            cases = [c for c in cases if c[0] != 'cigarettes']
         script = (
             "import('./data.js').then(({ toPlaces }) => {"
             " const cases = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
@@ -287,7 +354,8 @@ class BuildTilesTest(unittest.TestCase):
         build_tiles.write_tiles({('node', 1): el}, out)
         with open(os.path.join(out, 'meta.json')) as f:
             meta = json.load(f)
-        self.assertEqual(meta['modes'], {'alcohol': [], 'cannabis': [], 'bar': ['209_19'], 'club': []})
+        self.assertEqual(meta['modes'], {'alcohol': [], 'cannabis': [], 'bar': ['209_19'], 'club': [],
+                                         'cigarettes': []})
         self.assertEqual(os.listdir(os.path.join(out, 'club')), [])
         self.assertEqual(os.listdir(os.path.join(out, 'bar')), ['209_19.json'])
 
@@ -300,7 +368,7 @@ class BuildTilesTest(unittest.TestCase):
         # The tile is chosen from the rounded point, so the point is always inside its tile.
         out = os.path.join(self.tmp, 't')
         build_tiles.write_tiles({('way', 7): el}, out)
-        self.assertEqual(sorted(os.listdir(out)), ['209_-1.json', 'alcohol', 'bar', 'cannabis', 'club', 'meta.json'])
+        self.assertEqual(sorted(os.listdir(out)), ['209_-1.json', 'alcohol', 'bar', 'cannabis', 'cigarettes', 'club', 'meta.json'])
         self.assertEqual(os.listdir(os.path.join(out, 'alcohol')), ['209_-1.json'])
 
     def test_osm_xml(self):
@@ -343,6 +411,10 @@ class BuildTilesTest(unittest.TestCase):
             ov('ov-bar', 52.34005, 4.54, amenity='bar', name='Ov Bar'),
             # pub 20 m from OSM pub node 11 'The Crown' -> duplicate (same kind)
             ov('ov-pub', 51.52018, -0.11, amenity='pub', name='Crown & Anchor'),
+            # tobacco shop 15 m from the OSM slijterij: different kind -> kept
+            ov('ov-tabak', 52.37015, 4.8953, shop='tobacco', name='Tabakshop'),
+            # tobacco shop 20 m from OSM tobacco node 30, other name: same kind -> duplicate
+            ov('ov-tabak-dup', 52.05018, 4.05, shop='tobacco', name='Sigarenmagazijn'),
             # not something the tiles include -> ignored
             ov('ov-cafe', 52.1, 4.1, amenity='cafe', name='Cafe'),
             # malformed -> ignored
@@ -358,7 +430,7 @@ class BuildTilesTest(unittest.TestCase):
                                            '--extra', bad, self.osm]), 0)
         meta, tiles = self.load()
         got = {(e['type'], e['id']): (k, e) for k, lst in tiles.items() for e in lst}
-        added = {('overture', 'ov-new'), ('overture', 'ov-super'), ('overture', 'ov-bar')}
+        added = {('overture', 'ov-new'), ('overture', 'ov-super'), ('overture', 'ov-bar'), ('overture', 'ov-tabak')}
         self.assertEqual(set(got), EXPECTED | added)
         self.assertEqual(meta['count'], len(EXPECTED) + len(added))
         k, e = got[('overture', 'ov-new')]
@@ -388,6 +460,62 @@ class BuildTilesTest(unittest.TestCase):
         self.assertEqual(k({'amenity': 'pub'}), 'bar')
         self.assertEqual(k({'amenity': 'biergarten'}), 'bar')
         self.assertEqual(k({'amenity': 'nightclub'}), 'club')
+        self.assertEqual(k({'shop': 'tobacco'}), 'tobacco')
+        self.assertEqual(k({'shop': 'newsagent', 'brand': 'AKO'}), 'tobacco')
+        self.assertEqual(k({'amenity': 'fuel'}), 'fuel')
+        self.assertEqual(k({'amenity': 'fuel', 'shop': 'convenience'}), 'grocery')  # unchanged
+        self.assertEqual(k({'amenity': 'vending_machine', 'vending': 'cigarettes'}), 'vending')
+
+    def test_cigarettes_mode(self):
+        inc, modes, slim = build_tiles.included, build_tiles.modes_of, build_tiles._cigarette_tags
+        cig = lambda **t: 'cigarettes' in modes(t)
+        # A-F
+        self.assertTrue(cig(shop='tobacco'))
+        self.assertTrue(cig(shop='gift', tobacco='yes') and cig(shop='books', tobacco='only'))
+        self.assertTrue(cig(shop='variety_store', tobacco='retail'))
+        self.assertTrue(cig(amenity='vending_machine', vending='cigarettes'))
+        for s in ('newsagent', 'kiosk', 'convenience', 'supermarket', 'alcohol'):
+            self.assertTrue(cig(shop=s), s)
+        self.assertTrue(cig(amenity='fuel'))
+        self.assertTrue(cig(shop='books', brand='Primera') and cig(shop='newsagent', brand='ako'))
+        self.assertTrue(cig(shop='books', brand='AKO'))
+        # not candidates
+        self.assertFalse(cig(shop='wine') or cig(shop='beverages') or cig(shop='deli') or cig(shop='bakery'))
+        self.assertFalse(cig(tobacco='yes'))                 # no shop
+        self.assertFalse(cig(brand='Primera'))               # no shop
+        self.assertFalse(cig(shop='books', brand='Primera Plus'))
+        self.assertFalse(cig(amenity='vending_machine'))
+        self.assertFalse(cig(amenity='vending_machine', vending='drinks'))
+        # tobacco=no wins over everything
+        for t in ({'shop': 'tobacco'}, {'shop': 'supermarket'}, {'amenity': 'fuel'},
+                  {'shop': 'books', 'brand': 'Primera'}, {'amenity': 'vending_machine', 'vending': 'cigarettes'}):
+            no = {**t, 'tobacco': 'no'}
+            self.assertNotIn('cigarettes', modes(no), no)
+            self.assertIsNone(slim(no), no)
+        self.assertFalse(inc({'amenity': 'fuel', 'tobacco': 'no'}))
+        self.assertTrue(inc({'shop': 'supermarket', 'tobacco': 'no'}))  # still an alcohol candidate
+        self.assertEqual(modes({'shop': 'supermarket', 'tobacco': 'no'}), ['alcohol'])
+        self.assertEqual(modes({'shop': 'alcohol'}), ['alcohol', 'cigarettes'])
+        self.assertEqual(modes({'shop': 'tobacco'}), ['cigarettes'])
+        # vending regex: whole ';'-separated values, optional spaces
+        vend = lambda v: cig(amenity='vending_machine', vending=v)
+        for v in ('cigarettes', 'tobacco', 'drinks;cigarettes', 'cigarettes;drinks', 'a; tobacco ;b', ' cigarettes'):
+            self.assertTrue(vend(v), v)
+        for v in ('cigarettes_papers', 'e-cigarettes', 'drinks', 'tobacco_pipes;drinks', 'Cigarettes', ''):
+            self.assertFalse(vend(v), v)
+        # mode tags
+        self.assertEqual(slim({'shop': 'tobacco', 'tobacco': 'only', 'name': 'T', 'vending': 'cigarettes',
+                               'alcohol': 'yes'}), {'shop': 'tobacco', 'tobacco': 'only'})
+        self.assertEqual(slim({'amenity': 'vending_machine', 'vending': 'cigarettes', 'brand': 'X'}),
+                         {'amenity': 'vending_machine', 'brand': 'X', 'vending': 'cigarettes'})
+        self.assertEqual(slim({'amenity': 'fuel', 'shop': 'convenience', 'brand': 'Esso', 'drink:spirits': 'yes'}),
+                         {'shop': 'convenience', 'amenity': 'fuel', 'brand': 'Esso'})
+        self.assertIsNone(slim({'shop': 'wine'}))
+        el = {'type': 'overture', 'id': 'x', 'lat': 52.0, 'lon': 4.0, 'tags': {
+            'shop': 'newsagent', 'brand': 'Primera', 'name': 'Primera Utrecht', 'opening_hours': '24/7',
+            'addr:postcode': '1', 'source': 'overture'}}
+        self.assertEqual(build_tiles.mode_element(el, 'cigarettes')['tags'], {
+            'shop': 'newsagent', 'brand': 'Primera', 'name': 'Primera Utrecht', 'opening_hours': '24/7'})
 
 
 class GermanyTest(unittest.TestCase):
@@ -411,7 +539,9 @@ class GermanyTest(unittest.TestCase):
                 node(904, 52.51, 13.45, amenity='nightclub', name='Club'),
                 node(905, 50.776, 6.084, shop='beverages', name='Getränkemarkt'),   # Aachen
                 node(906, 51.37, 6.17, amenity='pub', name='Grenzkneipe'),           # Venlo: in both extracts
-                node(907, 52.0, 13.0, shop='kiosk', name='Kiosk'),                   # no drink tags: excluded
+                node(907, 52.0, 13.0, shop='kiosk', name='Kiosk'),                   # no drink tags: cigarettes only
+                node(908, 52.0, 13.0, shop='bakery', name='Bäcker'),                 # excluded
+                node(909, 52.53, 13.41, amenity='vending_machine', vending='cigarettes'),
                 '</osm>']))
         with open(nl, 'w', encoding='utf-8') as f:
             f.write('\n'.join([
@@ -422,7 +552,7 @@ class GermanyTest(unittest.TestCase):
         self.assertEqual(build_tiles.main(['--out', out, nl, de]), 0)
         with open(os.path.join(out, 'meta.json')) as f:
             meta = json.load(f)
-        self.assertEqual(meta['count'], 6)  # 906 deduped across extracts, 907 excluded
+        self.assertEqual(meta['count'], 8)  # 906 deduped across extracts, 908 excluded
         ber, muc = build_tiles.tile_key(52.52, 13.405), build_tiles.tile_key(48.137, 11.575)
         self.assertEqual((ber, muc), ('210_53', '192_46'))
         self.assertIn(ber, meta['tiles'])
@@ -433,6 +563,9 @@ class GermanyTest(unittest.TestCase):
             [muc, build_tiles.tile_key(51.37, 6.17)], key=lambda k: tuple(map(int, k.split('_')))))
         self.assertEqual(meta['modes']['club'], [ber])
         self.assertEqual(meta['modes']['cannabis'], [])
+        self.assertEqual(meta['modes']['cigarettes'], sorted(
+            {ber, build_tiles.tile_key(52.0, 13.0), build_tiles.tile_key(52.53, 13.41)},  # not the Getränkemarkt
+            key=lambda k: tuple(map(int, k.split('_')))))
 
     def test_workflow_builds_germany(self):
         with open(os.path.join(ROOT, '.github', 'workflows', 'deploy.yml'), encoding='utf-8') as f:
@@ -507,6 +640,12 @@ class OvertureTest(unittest.TestCase):
         self.assertIsNone(kv(category='dance_club', name='Tanzschule Krause', country='DE'))
         self.assertIsNone(kv(category='coffee_shop', name='Coffeeshop Berlin', country='DE'))  # no coffeeshops in DE
         self.assertIsNone(kv(category='liquor_store', name='weinversand.de', country='DE'))  # web shop
+        # cigarettes
+        for c in ('NL', 'GB', 'DE'):
+            self.assertEqual(kv(category='tobacco_shop', name='Tabak & Pers', country=c), ('shop', 'tobacco'))
+        self.assertIsNone(kv(category='vape_shop', name='Vape City'))
+        self.assertIsNone(kv(category='gas_station', name='Shell'))
+        self.assertIsNone(kv(category='tobacco_shop', name='Tabak', confidence=0.3))
 
     def test_filters(self):
         import build_overture
@@ -536,7 +675,7 @@ class OvertureTest(unittest.TestCase):
         import build_overture
         cats = set(build_overture.ALL_CATEGORIES)
         for c in ('liquor_store', 'beer_wine_spirits_store', 'grocery_store', 'convenience_store',
-                  'cannabis_dispensary', 'bar', 'pub', 'beer_garden', 'dance_club'):
+                  'cannabis_dispensary', 'bar', 'pub', 'beer_garden', 'dance_club', 'tobacco_shop'):
             self.assertIn(c, cats)
         self.assertIn("taxonomy.primary IN ({cats})", build_overture.QUERY)
 

@@ -6,12 +6,13 @@ A tiny web app that turns your phone into a compass pointing at the **nearest sh
 - **Coffeeshop** mode: nearest open coffeeshop (Netherlands only)
 - **Bar / pub** mode: nearest open bar, pub or beer garden (Netherlands, UK & Germany)
 - **Club** mode: nearest open nightclub (Netherlands, UK & Germany)
+- **Cigarettes** mode: nearest open place selling cigarettes. Netherlands: tabakszaken (tobacco shops, Primera, AKO) only, since Dutch supermarkets may no longer sell tobacco. UK: tobacconists, newsagents, corner shops, supermarkets, off-licences and petrol stations. Germany: the same plus cigarette vending machines (Zigarettenautomaten)
 
 Live at **https://mxxaxx.github.io/open-compass/**. Plain HTML/CSS/ES modules, no build step.
 
 ## Features
 
-- Four compasses, picked from a dropdown: 🥃 **Liquor store**, 🌿 **Coffeeshop** (NL only), 🍺 **Bar / pub** and 🪩 **Club**.
+- Five compasses, picked from a dropdown: 🥃 **Liquor store**, 🌿 **Coffeeshop** (NL only), 🍺 **Bar / pub**, 🪩 **Club** and 🚬 **Cigarettes**.
 - **Hard-liquor toggle** (liquor-store mode): Dutch supermarkets don't sell spirits, so you can include or exclude slijterijen (liquor stores, NL only).
 - **Open-now filter** using each place's OpenStreetMap `opening_hours` (including late-night ranges past midnight, e.g. `Fr-Sa 22:00-05:00`).
 - Live **distance** to the target.

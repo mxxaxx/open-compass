@@ -27,7 +27,7 @@ GitHub Pages. The app reads tiles first; Overpass is only a fallback.
 ## Tile layout (under the site root, relative paths)
 - `tiles/meta.json`:
   `{ "version": 1, "generated": "<ISO UTC>", "tileSize": 0.25, "count": <elements>, "tiles": ["209_19", ...],
-     "modes": { "alcohol": ["209_19", ...], "cannabis": [...], "bar": [...], "club": [...] } }`
+     "modes": { "alcohol": ["209_19", ...], "cannabis": [...], "bar": [...], "club": [...], "cigarettes": [...] } }`
   (`modes` since Dec 2026; older clients ignore it, newer clients without it use the all-mode tiles.)
 - Tile key: `${Math.floor(lat / 0.25)}_${Math.floor(lon / 0.25)}` (integers, may be negative, e.g. `205_-1`).
 - `tiles/<key>.json`: `{ "elements": [ ... ] }` in Overpass JSON shape so data.js can reuse its code:
@@ -71,8 +71,13 @@ GitHub Pages. The app reads tiles first; Overpass is only a fallback.
   - any shop with drink:spirits ∈ {yes, retail, only}
   - shop=cannabis; amenity=coffeeshop; cannabis ∈ {yes, retail, only}; cannabis:recreational ∈ {yes, only}
   - amenity ∈ {bar, pub, biergarten, nightclub} (bar / club modes; `access=private` is kept and filtered client-side)
-  - `osmium tags-filter` pre-step (both workflows; the three extracts are filtered in parallel): `nwr/shop=alcohol,wine,beverages,supermarket,convenience,cannabis,newsagent,kiosk,deli`
-    `nwr/amenity=coffeeshop,bar,pub,biergarten,nightclub` `nwr/cannabis` `nwr/cannabis:recreational` `nwr/drink:spirits`
+  - cigarettes mode (all with tobacco != no): shop=tobacco; any shop with tobacco ∈ {yes, only, retail}; shop ∈
+    {newsagent, kiosk, convenience, supermarket, alcohol}; amenity=fuel; amenity=vending_machine with vending
+    cigarettes/tobacco; any shop with brand Primera/AKO. The client narrows per country (data.js sellsCigarettes:
+    NL tobacco shops only; UK no machines; DE no shop=alcohol). Tiles also keep the `tobacco` and `vending` tags.
+  - `osmium tags-filter` pre-step (both workflows; the three extracts are filtered in parallel): `nwr/shop=alcohol,wine,beverages,supermarket,convenience,cannabis,newsagent,kiosk,deli,tobacco`
+    `nwr/amenity=coffeeshop,bar,pub,biergarten,nightclub,fuel,vending_machine` `nwr/cannabis` `nwr/cannabis:recreational` `nwr/drink:spirits`
+    `nwr/tobacco` `nwr/brand=Primera,AKO,Ako`
   - nodes, ways (center = centroid of node locations / bbox center), multipolygon relations (bbox/centroid center).
 - Minified JSON. Expect a few MB total.
 

@@ -19,6 +19,7 @@ html[data-theme="mono"] body[data-mode="alcohol"] { --accent: #4f86ff; --accent-
 html[data-theme="mono"] body[data-mode="cannabis"] { --accent: #34d67a; --accent-rgb: 52, 214, 122; --accent-ink: #04190c; --accent-deep: #1e9a55; }
 html[data-theme="mono"] body[data-mode="bar"] { --accent: #ff4d79; --accent-rgb: 255, 77, 121; --accent-ink: #fff; --accent-deep: #c92a55; }
 html[data-theme="mono"] body[data-mode="club"] { --accent: #b07cff; --accent-rgb: 176, 124, 255; --accent-ink: #fff; --accent-deep: #7b4fd6; }
+html[data-theme="mono"] body[data-mode="cigarettes"] { --accent: #ff7a3d; --accent-rgb: 255, 122, 61; --accent-ink: #1d0800; --accent-deep: #d1521a; }
 
 html[data-theme="mono"] body { background: #0e0e0f; font-family: var(--font); color: var(--text); }
 html[data-theme="mono"] body::before {

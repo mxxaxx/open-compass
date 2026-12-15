@@ -32,6 +32,33 @@ const BAR_AMENITIES = ['bar', 'pub', 'biergarten'];
 const F_BARS = `["amenity"~"^(${BAR_AMENITIES.join('|')})$"]["access"!="private"]`;
 const F_CLUBS = '["amenity"="nightclub"]["access"!="private"]';
 
+// Cigarettes mode. NL: tobacco shops only (supermarkets may not sell tobacco since 2024,
+// vending machines are banned since 2022): shop=tobacco, newsagents (Primera, Cigo) and the
+// AKO/Primera chains whatever their shop tag. UK: also convenience stores, supermarkets,
+// kiosks, off-licences and petrol stations (no vending machines since 2011). Germany: also
+// cigarette vending machines (Zigarettenautomaten). tobacco=no always excludes.
+const TOBACCO_YES_RE = /^(yes|only|retail)$/;
+const CIG_SHOPS = ['newsagent', 'kiosk', 'convenience', 'supermarket', 'alcohol'];
+const CIG_BRANDS = ['primera', 'ako'];
+const CIG_VENDING_RE = /(^|;)\s*(cigarettes|tobacco)\s*(;|$)/;
+// Chains known not to sell tobacco (brand or name, lower case), per country.
+const CIG_NO_BRANDS = {
+  UK: ['lidl', 'marks & spencer', 'm&s', 'm&s food', 'm&s simply food', 'marks and spencer'],
+};
+const F_CIG_NO = '["tobacco"!="no"]';
+const F_CIG_NL = [
+  `["shop"="tobacco"]${F_CIG_NO}`,
+  '["shop"]["tobacco"~"^(yes|only|retail)$"]',
+  `["shop"="newsagent"]${F_CIG_NO}`,
+  `["shop"]["brand"~"^(primera|ako)$",i]${F_CIG_NO}`,
+];
+const F_CIG_ALL = [
+  ...F_CIG_NL,
+  `["shop"~"^(${CIG_SHOPS.join('|')})$"]${F_CIG_NO}`,
+  `["amenity"="fuel"]${F_CIG_NO}`,
+  `["amenity"="vending_machine"]["vending"~"(cigarettes|tobacco)"]${F_CIG_NO}`,
+];
+
 // Each filter is an Overpass tag-filter string applied with `nwr` (node, way, relation).
 // `filters` is the default (broad) set; see alcoholFilters() for the variants.
 export const MODES = {
@@ -63,6 +90,12 @@ export const MODES = {
     label: 'Club',
     countries: ['NL', 'UK', 'DE'],
     filters: [F_CLUBS],
+  },
+  cigarettes: {
+    id: 'cigarettes',
+    label: 'Cigarettes',
+    countries: ['NL', 'UK', 'DE'],
+    filters: F_CIG_ALL,
   },
 };
 
@@ -251,6 +284,7 @@ export function ukStateOf(lat, lon) {
  * newsagents and German Kioske/Spätis), or 'base'.
  */
 export function queryVariant(mode, country, spiritsOnly = false) {
+  if (mode === 'cigarettes') return country === 'NL' ? 'nl' : 'base';
   if (mode !== 'alcohol') return 'base';
   if (country === 'NL' && spiritsOnly) return 'nl-spirits';
   if (country === 'UK' || country === 'DE') return 'uk';
@@ -258,6 +292,7 @@ export function queryVariant(mode, country, spiritsOnly = false) {
 }
 
 function filtersFor(mode, radius, variant) {
+  if (mode === 'cigarettes') return variant === 'nl' ? F_CIG_NL : F_CIG_ALL;
   if (mode !== 'alcohol') return MODES[mode].filters;
   if (variant === 'nl-spirits' || radius >= 40000) return [F_DRINK_SHOPS, F_SPIRITS_TAGGED];
   if (variant === 'uk') return [F_BROAD, F_UK_SMALL];
@@ -427,6 +462,7 @@ export function matchesQuery(tags, mode, variant = 'base') {
     );
   }
   if (mode === 'bar' || mode === 'club') return isVenue(t, mode);
+  if (mode === 'cigarettes') return isCigaretteCandidate(t, variant === 'nl');
   if (mode !== 'alcohol') return false;
   if (variant === 'nl-spirits') {
     return broad(DRINK_SHOPS) || (has('shop') && TAG_RE(SPIRITS_RE)(t['drink:spirits']));
@@ -893,11 +929,46 @@ function isVenue(t, mode) {
   return false;
 }
 
+/**
+ * Cigarettes mode, any country (what tiles and the Overpass query hold): see F_CIG_ALL.
+ * `nlOnly`: the narrower NL set (F_CIG_NL).
+ */
+function isCigaretteCandidate(t, nlOnly = false) {
+  if (t.tobacco === 'no') return false;
+  const shop = t.shop;
+  if (shop === 'tobacco' || shop === 'newsagent') return true;
+  if (shop && (TOBACCO_YES_RE.test(t.tobacco || '') || CIG_BRANDS.includes(String(t.brand || '').toLowerCase()))) return true;
+  if (nlOnly) return false;
+  if (CIG_SHOPS.includes(shop)) return true;
+  if (t.amenity === 'fuel') return true;
+  return t.amenity === 'vending_machine' && CIG_VENDING_RE.test(t.vending || '');
+}
+
+/** Whether a place in `country` ('NL' | 'UK' | 'DE' | null) sells cigarettes (see F_CIG_*). */
+export function sellsCigarettes(tags, country) {
+  const t = tags || {};
+  if (!isCigaretteCandidate(t, country === 'NL')) return false;
+  const shop = t.shop;
+  if (shop === 'tobacco' || TOBACCO_YES_RE.test(t.tobacco || '')) return true;
+  const deny = CIG_NO_BRANDS[country];
+  if (deny && [t.brand, t.name].some((v) => v && deny.includes(String(v).toLowerCase()))) return false;
+  if (country === 'NL') return true; // newsagent / Primera / AKO
+  if (t.amenity === 'vending_machine' && !shop) return country !== 'UK'; // banned in the UK
+  if (shop === 'alcohol') return country === 'UK'; // UK off-licences; a German shop=alcohol is a Getränkemarkt
+  return true;
+}
+
 const VENUE_KINDS = { bar: 'Bar', pub: 'Pub', biergarten: 'Beer garden', nightclub: 'Nightclub' };
 
 function kindOf(tags, country, mode) {
   if ((mode === 'bar' || mode === 'club') && VENUE_KINDS[tags.amenity]) return VENUE_KINDS[tags.amenity];
-  if (isCannabisShop(tags)) return 'Coffeeshop';
+  if (mode === 'cigarettes') {
+    if (tags.shop === 'tobacco') return country === 'NL' ? 'Tabakszaak' : 'Tobacconist';
+    if (tags.amenity === 'vending_machine' && !tags.shop) return 'Cigarette machine';
+    if (tags.amenity === 'fuel' && (!tags.shop || tags.shop === 'yes')) return 'Petrol station';
+    if (country === 'NL' && tags.shop !== 'newsagent') return 'Tabakszaak';
+  }
+  if (mode !== 'cigarettes' && isCannabisShop(tags)) return 'Coffeeshop';
   switch (tags.shop) {
     case 'alcohol': return country === 'NL' ? 'Slijterij' : country === 'DE' ? 'Liquor store' : 'Off-licence';
     case 'wine': return 'Wine shop';
@@ -953,6 +1024,7 @@ function matchesMode(mode, t) {
     );
   }
   if (mode === 'bar' || mode === 'club') return isVenue(t, mode);
+  if (mode === 'cigarettes') return isCigaretteCandidate(t); // per-country rules: sellsCigarettes
   if (mode !== 'cannabis') return false;
   if (t['cannabis:recreational'] === 'no' || t['cannabis:cbd'] === 'only') return false;
   return isCannabisShop(t);
@@ -1018,6 +1090,7 @@ function shapePlaces(elements, { lat, lon, mode, now = new Date(), spiritsOnly =
       // NL Alcoholwet: no alcohol sales at petrol stations.
       if (mode === 'alcohol' && country === 'NL' && t.amenity === 'fuel') continue;
       if (spiritsOnly && mode === 'alcohol' && !sellsSpirits(t, country)) continue;
+      if (mode === 'cigarettes' && !sellsCigarettes(t, country)) continue;
       const hours = f.hv ? hoursFor(f.hv, f.hkey, plat, plon, now, country, f.sun) : UNKNOWN_HOURS;
       if (keep && !keep(hours)) continue;
       const kind = kindOf(t, country, mode);

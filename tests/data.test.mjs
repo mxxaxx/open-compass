@@ -4,7 +4,7 @@ process.env.TZ = "Europe/Amsterdam";
 import assert from 'node:assert/strict';
 import { haversine, bearing, formatDistance, pointInPolygon } from '../geo.js';
 import {
-  MODES, countryOf, ukStateOf, deStateOf, buildQuery, evaluateHours, findOpenPlaces, clearCache, RADII, sellsSpirits,
+  MODES, countryOf, ukStateOf, deStateOf, buildQuery, evaluateHours, findOpenPlaces, clearCache, RADII, sellsSpirits, sellsCigarettes,
   nearNL, resetEndpoints, queryVariant, OVERPASS_ENDPOINTS, matchesQuery, tileKeysFor,
   loadHoursLib, hoursLibReady, hoursKey, clearHoursMemo, toPlaces, prefetch, rankPlaces,
 } from '../data.js';
@@ -1280,12 +1280,74 @@ await test('Germany (Overpass fallback): UK-style query with kiosks', async () =
 });
 
 await test('MODES exported', () => {
-  assert.deepEqual(Object.keys(MODES), ['alcohol', 'cannabis', 'bar', 'club']);
-  assert.deepEqual(Object.values(MODES).map((m) => m.label), ['Liquor store', 'Coffeeshop', 'Bar / pub', 'Club']);
+  assert.deepEqual(Object.keys(MODES), ['alcohol', 'cannabis', 'bar', 'club', 'cigarettes']);
+  assert.deepEqual(Object.values(MODES).map((m) => m.label), ['Liquor store', 'Coffeeshop', 'Bar / pub', 'Club', 'Cigarettes']);
+  assert.deepEqual(MODES.cigarettes.countries, ['NL', 'UK', 'DE']);
   assert.deepEqual(MODES.alcohol.countries, ['NL', 'UK', 'DE']);
   assert.deepEqual(MODES.bar.countries, ['NL', 'UK', 'DE']);
   assert.deepEqual(MODES.club.countries, ['NL', 'UK', 'DE']);
   assert.deepEqual(MODES.cannabis.countries, ['NL']);
+});
+
+await test('cigarettes: per-country sellers', () => {
+  const S = sellsCigarettes;
+  // Everywhere: tobacconists and shops tagged tobacco=yes; tobacco=no always excludes.
+  for (const c of ['NL', 'UK', 'DE']) {
+    assert.equal(S({ shop: 'tobacco' }, c), true, c);
+    assert.equal(S({ shop: 'books', tobacco: 'yes' }, c), true, c);
+    assert.equal(S({ shop: 'tobacco', tobacco: 'no' }, c), false, c);
+    assert.equal(S({ shop: 'e-cigarette' }, c), false, c);
+    assert.equal(S({ amenity: 'pub' }, c), false, c);
+  }
+  // NL: tabakszaken, newsagents (Primera) and AKO; no supermarkets, petrol stations or machines.
+  assert.equal(S({ shop: 'newsagent', brand: 'Primera' }, 'NL'), true);
+  assert.equal(S({ shop: 'books', brand: 'AKO' }, 'NL'), true);
+  assert.equal(S({ shop: 'supermarket' }, 'NL'), false);
+  assert.equal(S({ shop: 'convenience' }, 'NL'), false);
+  assert.equal(S({ amenity: 'fuel' }, 'NL'), false);
+  assert.equal(S({ amenity: 'vending_machine', vending: 'cigarettes' }, 'NL'), false);
+  // UK: corner shops, supermarkets, off-licences, petrol stations; no machines; not Lidl / M&S.
+  assert.equal(S({ shop: 'convenience' }, 'UK'), true);
+  assert.equal(S({ shop: 'supermarket', brand: 'Tesco' }, 'UK'), true);
+  assert.equal(S({ shop: 'alcohol' }, 'UK'), true);
+  assert.equal(S({ amenity: 'fuel' }, 'UK'), true);
+  assert.equal(S({ shop: 'supermarket', brand: 'Lidl' }, 'UK'), false);
+  assert.equal(S({ shop: 'convenience', name: 'M&S Food' }, 'UK'), false);
+  assert.equal(S({ amenity: 'vending_machine', vending: 'cigarettes' }, 'UK'), false);
+  // DE: also Zigarettenautomaten; Lidl sells; a Getränkemarkt (shop=alcohol) doesn't.
+  assert.equal(S({ amenity: 'vending_machine', vending: 'cigarettes' }, 'DE'), true);
+  assert.equal(S({ amenity: 'vending_machine', vending: 'drinks;tobacco' }, 'DE'), true);
+  assert.equal(S({ amenity: 'vending_machine', vending: 'drinks' }, 'DE'), false);
+  assert.equal(S({ shop: 'supermarket', brand: 'Lidl' }, 'DE'), true);
+  assert.equal(S({ shop: 'kiosk' }, 'DE'), true);
+  assert.equal(S({ shop: 'alcohol' }, 'DE'), false);
+  // Query variant / Overpass: NL asks only for tobacco shops.
+  assert.equal(queryVariant('cigarettes', 'NL'), 'nl');
+  assert.equal(queryVariant('cigarettes', 'UK'), 'base');
+  const qNL = buildQuery('cigarettes', 52.07, 4.3, 1500, { country: 'NL' });
+  assert.ok(qNL.includes('"shop"="tobacco"') && !qNL.includes('supermarket') && !qNL.includes('fuel'), qNL);
+  const qUK = buildQuery('cigarettes', 53.48, -2.24, 1500, { country: 'UK' });
+  assert.ok(qUK.includes('supermarket') && qUK.includes('"amenity"="fuel"'), qUK);
+  assert.equal(matchesQuery({ shop: 'supermarket' }, 'cigarettes', 'nl'), false);
+  assert.equal(matchesQuery({ shop: 'supermarket' }, 'cigarettes', 'base'), true);
+});
+
+await test('cigarettes: toPlaces kinds and country filter', () => {
+  const p = (o) => ({ type: 'node', ...o });
+  const els = [
+    p({ id: 1, ...off(100, 0), tags: { shop: 'tobacco', name: 'Tabaronde', opening_hours: '24/7' } }),
+    p({ id: 2, ...off(50, 0), tags: { shop: 'supermarket', name: 'AH', opening_hours: '24/7' } }),
+    p({ id: 3, ...off(200, 0), tags: { amenity: 'fuel', name: 'Shell', opening_hours: '24/7' } }),
+  ];
+  const nl = toPlaces(els, { ...AMS, mode: 'cigarettes', now: WED_20 });
+  assert.deepEqual(nl.map((x) => x.name), ['Tabaronde']);
+  assert.equal(nl[0].kind, 'Tabakszaak');
+  const BER = { lat: 52.52, lon: 13.405 };
+  const de = toPlaces([
+    p({ id: 4, lat: BER.lat + 0.001, lon: BER.lon, tags: { amenity: 'vending_machine', vending: 'cigarettes' } }),
+    p({ id: 5, lat: BER.lat + 0.002, lon: BER.lon, tags: { amenity: 'fuel', opening_hours: '24/7' } }),
+  ], { ...BER, mode: 'cigarettes', now: WED_20 });
+  assert.deepEqual(de.map((x) => x.kind).sort(), ['Cigarette machine', 'Petrol station']);
 });
 
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
