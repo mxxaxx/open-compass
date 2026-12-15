@@ -15,13 +15,14 @@ GitHub Pages. The app reads tiles first; Overpass is only a fallback.
 - Sources (download.openstreetmap.fr mirror first — Geofabrik refuses GitHub runners — Geofabrik as backup):
   `extracts/europe/netherlands-latest.osm.pbf` (~1.3 GB), `extracts/europe/united_kingdom-latest.osm.pbf`
   (Great Britain + Northern Ireland, ~2.1 GB), `extracts/europe/germany-latest.osm.pbf` (~4.5 GB).
-  PBFs persist in actions/cache across days (one ~8 GB entry) and are updated with the replication diffs named
-  in their headers via `pyosmium-up-to-date`; a full download happens only when nothing is cached or the update
-  fails. The job first deletes unused preinstalled toolchains (.NET, Android, GHC, CodeQL, ...) so the three
-  extracts plus the cache archive fit the runner's disk. The extracts overlap at borders; build_tiles.py
-  dedupes elements by (type, id).
-  The `osmium tags-filter` output is cached per extract version (replication sequence numbers), so later runs
-  on the same OSM data skip the filter step; doc/test-only pushes don't trigger a rebuild at all.
+  Raw PBFs are not cached (an ~8 GB entry sat at the 10 GB repo cache limit, kept getting evicted, and cost
+  ~2.5 min/run to restore + save). Each run probes the Last-Modified/ETag of every source; only the small
+  `osmium tags-filter` output is cached, keyed by those versions + deploy.yml's hash. A hit (same-day pushes)
+  skips download and filter entirely; a miss (nightly, new extracts) downloads, filters and deletes each region
+  in parallel, so NL/UK are filtered while Germany is still downloading. tags-filter needs two passes over a
+  file (to keep the nodes of matching ways), so it can't stream from curl. Unused preinstalled toolchains are
+  only deleted if free disk is under 14 GB. The extracts overlap at borders; build_tiles.py dedupes elements
+  by (type, id). Doc/test-only pushes don't trigger a rebuild at all.
 
 ## Tile layout (under the site root, relative paths)
 - `tiles/meta.json`:
@@ -48,7 +49,15 @@ GitHub Pages. The app reads tiles first; Overpass is only a fallback.
 - Per-mode tiles `tiles/<mode>/<key>.json` (same `{elements:[...]}` shape), written next to the all-mode
   tiles by `write_mode_tiles()`: only the elements that mode's client filter can select in any variant
   (`modes_of()`; alcohol = every alcohol rule incl. UK small shops and any shop with drink:spirits;
-  cannabis; bar = bar/pub/biergarten; club = nightclub; `access=private` kept as in all-mode tiles).
+  cannabis; bar = bar/pub/biergarten; club = nightclub). `mode_element()` then slims each element to
+  what data.js reads in that mode: elements matchesMode() always rejects there are left out
+  (alcohol=no; cannabis:recreational=no / cannabis:cbd=only; access=private bars/clubs), and tags keep
+  only name, opening_hours, address, brand (only without a name), `source` (only if != type) plus the
+  mode's own keys (alcohol: shop, drink:spirits, drink:beer/wine on UK small shops, amenity=fuel|coffeeshop,
+  cannabis yes-values; cannabis: the yes-values of shop/amenity/cannabis/cannabis:recreational; bar/club:
+  amenity). Search results are identical (tests/test_build_tiles.py test_mode_element_same_places).
+  Synthetic 267k-element NL+UK+DE set: per-mode tiles 48.3 → 44.7 MB raw (gzip alcohol 4.46 → 4.28 MB,
+  bar 4.00 → 3.84, club 0.81 → 0.77, cannabis 0.13 → 0.12); real OSM tags are richer, so likely more.
   A mode's tile exists only if it has an element; `meta.modes[mode]` lists those keys. data.js loads
   the per-mode tiles when meta advertises the mode, falls back to the all-mode tile if a per-mode file
   can't be loaded, and `prefetch(lat, lon, mode)` warms the mode's tiles. All-mode tiles stay for
@@ -75,7 +84,7 @@ GitHub Pages. The app reads tiles first; Overpass is only a fallback.
 - Radius expansion stays 1500 → 5000 → 15000 → 40000 m (tiles are cheap; the 40 km step can use the full set).
 - If tiles say "no open place within 40 km", that's the answer (don't hit Overpass). Only fall back to Overpass when
   meta.json or a needed tile can't be fetched.
-- Service worker: tiles + meta network-first with cache fallback (already the default for same-origin GET), fine.
+- Service worker: meta.json network-first (2 s, then cached copy); tiles in their own cache keyed by meta `generated` (served with no request while meta names that generation, ~300 entries), network-first otherwise.
 - Countries (`countryOf()`): NL (rough polygon, checked first so it wins at the NL/DE border), UK (box minus
   Ireland/France), DE (rough polygon `DE_POLY`; Belgium, Luxembourg, France, Switzerland, Austria, Czechia,
   Poland and Denmark stay `null`). Opening hours use the country's public holidays: UK per nation, DE per

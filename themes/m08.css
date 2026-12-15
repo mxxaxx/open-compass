@@ -54,7 +54,6 @@ html[data-theme="m08"] .app { padding-left: var(--sal); padding-right: var(--sar
 
 /* mono label style */
 html[data-theme="m08"] .top::before,
-html[data-theme="m08"] .seg-btn::before,
 html[data-theme="m08"] .chip-switch::before,
 html[data-theme="m08"] .distance::before,
 html[data-theme="m08"] .btn-dir::before,
@@ -81,29 +80,7 @@ html[data-theme="m08"] .icon-btn {
   border: 0; border-radius: 0; background: none; color: var(--ink);
 }
 html[data-theme="m08"] .icon-btn svg { width: 17px; height: 17px; }
-html[data-theme="m08"] .seg {
-  order: -1; flex: 1 1 100%;
-  display: grid; grid-template-columns: 1fr 1fr; gap: 0;
-  padding: 0; border: 0; border-radius: 0; border-bottom: 1px solid var(--ink);
-  background: none; box-shadow: none;
-}
-html[data-theme="m08"] .seg-thumb,
-html[data-theme="m08"] .seg-emoji,
 html[data-theme="m08"] .chip-emoji { display: none; }
-html[data-theme="m08"] .seg-btn {
-  height: 52px; padding: 8px var(--pad);
-  flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 0;
-  border-radius: 0; box-shadow: none;
-  font: 700 17px/1 var(--font); font-style: normal; letter-spacing: -.02em; color: var(--ink);
-  transition: background-color .15s, color .15s;
-}
-html[data-theme="m08"] .seg-btn + .seg-btn { border-left: 1px solid var(--ink); }
-html[data-theme="m08"] .seg-btn::before { content: "A — Mode"; }
-html[data-theme="m08"] .seg-btn + .seg-btn::before { content: "B — Mode"; }
-html[data-theme="m08"] .seg-btn + .seg-btn + .seg-btn::before { content: "C — Mode"; }
-html[data-theme="m08"] .seg-btn[aria-checked="true"] { background: var(--ink); color: var(--paper); box-shadow: none; }
-html[data-theme="m08"] .seg-btn[aria-checked="true"]::before { color: #9b9a94; }
-html[data-theme="m08"] .seg-btn:focus-visible { outline-color: var(--red); outline-offset: -3px; }
 
 html[data-theme="m08"] .filters { flex: 1 1 100%; margin: 0; display: block; border-bottom: 1px solid var(--ink); }
 html[data-theme="m08"] body:not([data-mode="alcohol"]) .filters { display: none; }
@@ -342,7 +319,6 @@ html[data-theme="m08"] .foot-body { font: 400 9.5px/1.4 var(--mono); letter-spac
 html[data-theme="m08"] .foot a { color: var(--mute); }
 
 @media (hover: hover) and (pointer: fine) {
-  html[data-theme="m08"] .seg-btn:not([aria-checked="true"]):hover { background: var(--bg-2); color: var(--ink); }
   html[data-theme="m08"] .chip-switch:hover { background: var(--bg-2); }
   html[data-theme="m08"] .btn-dir:hover,
   html[data-theme="m08"] .btn-primary:hover { background: #2a2a2a; filter: none; }
@@ -352,7 +328,6 @@ html[data-theme="m08"] .foot a { color: var(--mute); }
 @media (max-height: 700px) {
   html[data-theme="m08"] body[data-mode] { --dial: min(62vw, 25dvh, 360px); }
   html[data-theme="m08"] .dial-wrap { margin: 14px 0; }
-  html[data-theme="m08"] .seg-btn { height: 46px; }
   html[data-theme="m08"] .chip-switch { height: 38px; }
   html[data-theme="m08"] .distance { font-size: 52px; }
   html[data-theme="m08"] .btn-dir { height: 46px; }

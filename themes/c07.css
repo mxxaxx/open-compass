@@ -80,38 +80,6 @@ html[data-theme="c07"] .top::after {
     linear-gradient(var(--mint), var(--mint)) right 5px bottom 0 / 4px 12px no-repeat,
     linear-gradient(var(--steel), var(--steel)) right 0 bottom 0 / 4px 14px no-repeat;
 }
-html[data-theme="c07"] .seg {
-  flex: 1 1 calc(100% - 80px); min-width: 0;
-  display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
-  padding: 2px 0 8px; border: 0; border-radius: 0;
-  background: none; box-shadow: none;
-}
-html[data-theme="c07"] .seg-thumb,
-html[data-theme="c07"] .seg-emoji { display: none; }
-html[data-theme="c07"] .seg-btn {
-  --c: var(--steel);
-  height: 44px; padding: 0 4px; gap: 8px; border-radius: 0;
-  font: 9px/1 var(--pf); letter-spacing: 0; text-transform: uppercase; font-style: normal;
-  color: var(--mist); background: var(--slate);
-  box-shadow: 0 calc(-1 * var(--P)) 0 0 var(--c), 0 var(--P) 0 0 var(--c), calc(-1 * var(--P)) 0 0 0 var(--c), var(--P) 0 0 0 var(--c);
-  transition: none;
-}
-html[data-theme="c07"] .seg-btn[aria-checked="true"] {
-  --c: var(--snow);
-  color: var(--snow); background: var(--blue);
-  transform: translateY(-2px);
-  box-shadow: 0 calc(-1 * var(--P)) 0 0 var(--c), 0 var(--P) 0 0 var(--c), calc(-1 * var(--P)) 0 0 0 var(--c), var(--P) 0 0 0 var(--c), 0 10px 0 0 var(--deep);
-}
-html[data-theme="c07"] .seg-btn:active { transform: translateY(2px); }
-html[data-theme="c07"] .seg-btn::before {
-  content: ""; width: 16px; height: 16px; flex: none;
-  background: var(--ico) center / contain no-repeat;
-  image-rendering: pixelated;
-}
-html[data-theme="c07"] .seg-btn[data-mode="alcohol"] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23f4f4f4' d='M2 0h4v1H2zM1 1h6v1H1z'/%3E%3Cpath fill='%2373eff7' d='M1 2h5v6H1z'/%3E%3Cpath fill='%23f4f4f4' d='M6 3h2v1H6zM7 4h1v2H7zM6 6h2v1H6z'/%3E%3Cpath fill='%2341a6f6' d='M2 3h1v4H2z'/%3E%3C/svg%3E"); }
-html[data-theme="c07"] .seg-btn[data-mode="cannabis"] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%2394b0c2' d='M2 0h1v2H2zM4 0h1v2H4zM0 3h6v4H0zM6 4h2v2H6zM1 7h4v1H1z'/%3E%3Cpath fill='%23a7f070' d='M1 4h2v2H1z'/%3E%3C/svg%3E"); }
-html[data-theme="c07"] .seg-btn:not([data-mode="alcohol"]):not([data-mode="cannabis"])::before { display: none; }
-html[data-theme="c07"] .seg-btn:focus-visible { outline: 2px solid var(--cyan); outline-offset: -6px; }
 
 /* category dropdown: chunky pixel-bordered menu button under a "FIND" pixel caption */
 html[data-theme="c07"] .top { align-items: flex-end; row-gap: 8px; }
@@ -462,7 +430,6 @@ html[data-theme="c07"] .foot-body { padding-top: 10px; font: 400 13px/1.4 var(--
 @keyframes c07-blink { 60% { opacity: 0; } }
 
 @media (hover: hover) and (pointer: fine) {
-  html[data-theme="c07"] .seg-btn:not([aria-checked="true"]):hover { color: var(--snow); background: var(--slate); }
   html[data-theme="c07"] .alt:hover { background: rgba(51,60,87,.85); }
   html[data-theme="c07"] .btn-dir:hover,
   html[data-theme="c07"] .btn-primary:hover { filter: brightness(1.08); }
@@ -475,7 +442,6 @@ html[data-theme="c07"] .foot-body { padding-top: 10px; font: 400 13px/1.4 var(--
 @media (prefers-reduced-motion: reduce) {
   html[data-theme="c07"] .open-pill.soon::before,
   html[data-theme="c07"] .busy-text { animation: none !important; }
-  html[data-theme="c07"] .seg-btn:active,
   html[data-theme="c07"] .btn-dir:active,
   html[data-theme="c07"] .btn-primary:active,
   html[data-theme="c07"] .alt:active,

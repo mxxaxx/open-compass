@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
 
-# Runs are serialised (never cancelled mid-way, so the OSM cache save and the Pages deploy can't be cut
+# Runs are serialised (never cancelled mid-way, so the cache save and the Pages deploy can't be cut
 # off); GitHub keeps only the newest pending run, so superseded queued runs are dropped automatically.
 concurrency:
   group: pages
@@ -28,20 +28,9 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: read
-      actions: write # delete the superseded OSM cache entry
+    env:
+      UA: open-compass-tiles (GitHub Actions)
     steps:
-      # NL (~1.3 GB) + UK (~2.1 GB) + Germany (~4.5 GB) extracts, plus the cache archive while it is
-      # restored/saved (~8 GB each), don't fit the runner's free disk: drop preinstalled toolchains
-      # this job never uses (~25 GB). Python comes from setup-python's toolcache, which stays.
-      - name: Free disk space
-        continue-on-error: true
-        run: |
-          df -h / "$RUNNER_TEMP"
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
-            /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium
-          sudo docker image prune --all --force > /dev/null 2>&1 || true
-          df -h / "$RUNNER_TEMP"
-
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
@@ -50,143 +39,123 @@ jobs:
           cache: pip
           cache-dependency-path: scripts/requirements.txt
 
-      - name: Install osmium
-        id: install
-        continue-on-error: true
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends osmium-tool
-          pip install -r scripts/requirements.txt
-
       - name: Paths
         run: |
           echo "OSM_DIR=$RUNNER_TEMP/osm" >> "$GITHUB_ENV"
           echo "TILES_DIR=$RUNNER_TEMP/tiles" >> "$GITHUB_ENV"
 
-      # OSM extracts live in actions/cache across days and are brought up to date with Geofabrik's
-      # daily diffs (pyosmium-up-to-date), so a normal run fetches ~50-100 MB instead of ~8 GB.
-      # A full download only happens when nothing is cached (first run, or the cache was evicted
-      # after 7 days unused) or the update fails. The concurrency group above serialises runs,
-      # so two runs never update or save the cache at the same time.
-      - name: Restore OSM extracts
-        id: cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/osm
-          key: pbf-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: pbf-
-
-      - name: Update or download OSM extracts
-        id: download
-        if: steps.install.outcome == 'success'
-        continue-on-error: true
+      # Raw extracts (~8 GB) are NOT cached: one entry nearly filled the 10 GB repo cache, got evicted and was
+      # re-downloaded anyway, and restoring + saving it cost ~2.5 min a run. Only the small tags-filter output
+      # is cached, keyed by the upstream file version (Last-Modified/ETag of the source each region will be
+      # fetched from) and this file's hash. Pushes on the same day are a cache hit and skip download + filter;
+      # the nightly run (new extracts) downloads fresh. Keys change daily, so old entries age out (7 days unused).
+      - name: Probe extract versions
+        id: probe
         run: |
           mkdir -p "$OSM_DIR"
-          rm -f "$OSM_DIR"/*.part
-          changed=false
-          stamp=""
+          version=""
           for r in netherlands united-kingdom germany; do
-            f="$OSM_DIR/$r.osm.pbf"
-            if [ -s "$f" ]; then
-              before=$(stat -c %Y "$f")
-              rc=0
-              # Replication URL + sequence come from the Geofabrik PBF header. rc 1 = size cap hit, go again.
-              for i in 1 2 3; do
-                rc=0
-                pyosmium-up-to-date -v --size 500 --user-agent "open-compass-tiles (GitHub Actions)" "$f" || rc=$?
-                [ "$rc" -eq 1 ] || break
-              done
-              if [ "$rc" -gt 1 ] || ! osmium fileinfo "$f" > /dev/null; then
-                echo "::warning::Updating $r failed (rc=$rc); falling back to a full download."
-                rm -f "$f"
-              elif [ "$(stat -c %Y "$f")" != "$before" ]; then
-                changed=true
-              fi
-            fi
-            if [ ! -s "$f" ]; then
-              # Mirror first (Geofabrik refused connections from GitHub runners on 2026-12-14), Geofabrik as backup.
-              fr="${r//-/_}"
-              ok=false
-              for url in "https://download.openstreetmap.fr/extracts/europe/$fr-latest.osm.pbf" \
-                         "https://download.geofabrik.de/europe/$r-latest.osm.pbf"; do
-                if curl -fL --retry 2 --retry-delay 10 --connect-timeout 20 --speed-limit 200000 --speed-time 120 -sS \
-                     -A "open-compass-tiles (GitHub Actions)" -o "$f.part" "$url"; then ok=true; echo "Got $r from $url"; break; fi
-                echo "::warning::Download of $r from $url failed"; rm -f "$f.part"
-              done
-              $ok || exit 1
-              mv "$f.part" "$f"
-              changed=true
-            fi
-            osmium fileinfo -g header.option.osmosis_replication_timestamp "$f"
-            seq=$(osmium fileinfo -g header.option.osmosis_replication_sequence_number "$f" || true)
-            stamp="$stamp-${seq:-none}"
+            fr="${r//-/_}"
+            v=""
+            for url in "https://download.openstreetmap.fr/extracts/europe/$fr-latest.osm.pbf" \
+                       "https://download.geofabrik.de/europe/$r-latest.osm.pbf"; do
+              # Headers of the final response only (after redirects); mawk-safe.
+              v=$( (curl -fsSIL --retry 2 --connect-timeout 20 --max-time 60 -A "$UA" "$url" || true) | tr -d '\r' \
+                | awk '{l=tolower($0)} l ~ /^http\// {v=""} l ~ /^(last-modified|etag):/ {sub(/^[^:]*:[ ]*/, ""); v=v $0} END {print v}')
+              if [ -n "$v" ]; then echo "$url" > "$OSM_DIR/$r.src"; echo "$r: $url ($v)"; break; fi
+            done
+            if [ -z "$v" ]; then echo "::warning::No version for $r; filtered extracts won't be cached."; version=""; break; fi
+            version="$version-$r-$(printf '%s %s' "$url" "$v" | sha1sum | cut -c1-12)"
           done
-          ls -la "$OSM_DIR"
-          df -h "$RUNNER_TEMP"
-          echo "changed=$changed" >> "$GITHUB_OUTPUT"
-          # Identifies the exact extract data (replication sequence per region) for the filtered-extract cache.
-          case "$stamp" in *none*) stamp="" ;; esac
-          echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Save OSM extracts
-        id: save
-        if: steps.download.outcome == 'success' && steps.download.outputs.changed == 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/osm
-          key: pbf-${{ github.run_id }}-${{ github.run_attempt }}
-
-      - name: Delete superseded OSM cache entry
-        # Keeps the repo cache to one ~8 GB entry (limit is 10 GB; while both exist, GitHub evicts the least
-        # recently used entries — old filtered extracts / this superseded entry — not the one just saved).
-        if: steps.save.outcome == 'success' && steps.cache.outputs.cache-matched-key != ''
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          OLD_KEY: ${{ steps.cache.outputs.cache-matched-key }}
-        run: gh cache delete "$OLD_KEY" --repo "$GITHUB_REPOSITORY"
-
-      # Filtering the ~8 GB of extracts is the slowest step. Its small output is cached per extract version
-      # (replication sequence numbers) and filter expressions (this file's hash), so further runs on the
-      # same OSM data (e.g. pushes to main during the day) skip it.
       - name: Restore filtered extracts
         id: filtered-cache
-        if: steps.download.outcome == 'success' && steps.download.outputs.stamp != ''
+        if: steps.probe.outputs.version != ''
         continue-on-error: true
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/filtered
-          key: filtered-${{ hashFiles('.github/workflows/deploy.yml') }}${{ steps.download.outputs.stamp }}
+          key: osmf-${{ hashFiles('.github/workflows/deploy.yml') }}${{ steps.probe.outputs.version }}
 
-      - name: Filter extracts
-        id: filter
-        if: >-
-          steps.install.outcome == 'success' && steps.download.outcome == 'success'
-          && steps.filtered-cache.outputs.cache-hit != 'true'
+      - name: Free disk space
+        # Only on a cache miss, and only if the three raw extracts (~8 GB at once) could get tight.
+        if: steps.filtered-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         run: |
-          mkdir -p "$RUNNER_TEMP/filtered"
-          # The regions are independent: filter them in parallel.
-          pids=()
-          for r in netherlands united-kingdom germany; do
-            osmium tags-filter "$OSM_DIR/$r.osm.pbf" \
+          df -h / "$RUNNER_TEMP"
+          avail=$(df -B1G --output=avail "$RUNNER_TEMP" | tail -1 | tr -d ' ')
+          if [ "$avail" -lt 14 ]; then
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+            df -h "$RUNNER_TEMP"
+          fi
+
+      - name: Install osmium
+        id: install
+        continue-on-error: true
+        run: |
+          if [ "${{ steps.filtered-cache.outputs.cache-hit }}" != "true" ]; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends osmium-tool
+          fi
+          pip install -r scripts/requirements.txt
+
+      # Per region, in parallel: download, filter, delete the raw file. NL/UK filter while Germany still downloads.
+      # tags-filter can't read stdin here: it needs two passes to keep the nodes of matching ways (build_tiles.py
+      # needs them), and -R (one pass) would change the output.
+      - name: Download and filter extracts
+        id: filter
+        if: steps.install.outcome == 'success' && steps.filtered-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          mkdir -p "$OSM_DIR" "$RUNNER_TEMP/filtered"
+          rm -f "$OSM_DIR"/*.part "$OSM_DIR"/*.fallback
+          fetch() {
+            local r=$1 fr="${1//-/_}" f="$OSM_DIR/$1.osm.pbf" ok=false url first
+            local m="https://download.openstreetmap.fr/extracts/europe/$fr-latest.osm.pbf"
+            local g="https://download.geofabrik.de/europe/$r-latest.osm.pbf"
+            first=$(cat "$OSM_DIR/$r.src" 2>/dev/null || echo "$m")
+            # Mirror first (Geofabrik refused connections from GitHub runners on 2026-12-14), Geofabrik as backup;
+            # the source probed for the cache key goes first so the key matches the data.
+            local urls=("$m" "$g"); [ "$first" = "$g" ] && urls=("$g" "$m")
+            for url in "${urls[@]}"; do
+              if curl -fL --retry 2 --retry-delay 10 --connect-timeout 20 --speed-limit 200000 --speed-time 120 -sS \
+                   -A "$UA" -o "$f.part" "$url"; then ok=true; echo "Got $r from $url"; break; fi
+              echo "::warning::Download of $r from $url failed"; rm -f "$f.part"
+            done
+            $ok || return 1
+            [ "$url" = "$first" ] || touch "$OSM_DIR/$r.fallback"
+            mv "$f.part" "$f"
+            osmium fileinfo -g header.option.osmosis_replication_timestamp "$f" || true
+            osmium tags-filter "$f" \
               'nwr/shop=alcohol,wine,beverages,supermarket,convenience,cannabis,newsagent,kiosk,deli' \
               'nwr/amenity=coffeeshop,bar,pub,biergarten,nightclub' 'nwr/cannabis' 'nwr/cannabis:recreational' 'nwr/drink:spirits' \
-              --overwrite -o "$RUNNER_TEMP/filtered/$r.osm.pbf" &
+              --overwrite -o "$RUNNER_TEMP/filtered/$r.osm.pbf" || return 1
+            rm -f "$f"
+          }
+          pids=()
+          for r in netherlands united-kingdom germany; do
+            fetch "$r" &
             pids+=($!)
           done
           rc=0
           for p in "${pids[@]}"; do wait "$p" || rc=1; done
           ls -la "$RUNNER_TEMP/filtered"
+          df -h "$RUNNER_TEMP"
+          # A fallback source means the data doesn't match the probed version: don't cache it under that key.
+          if ls "$OSM_DIR"/*.fallback > /dev/null 2>&1; then echo "cacheable=false" >> "$GITHUB_OUTPUT"
+          else echo "cacheable=true" >> "$GITHUB_OUTPUT"; fi
           exit $rc
 
       - name: Save filtered extracts
-        if: steps.filter.outcome == 'success' && steps.download.outputs.stamp != ''
+        if: >-
+          steps.filter.outcome == 'success' && steps.filter.outputs.cacheable == 'true'
+          && steps.probe.outputs.version != ''
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/filtered
-          key: filtered-${{ hashFiles('.github/workflows/deploy.yml') }}${{ steps.download.outputs.stamp }}
+          key: osmf-${{ hashFiles('.github/workflows/deploy.yml') }}${{ steps.probe.outputs.version }}
 
       - name: Overture places (location-only extras, optional)
         # Places OSM lacks; the app shows them as "Hours unknown". If this fails the tiles are OSM-only.

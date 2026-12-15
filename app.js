@@ -502,6 +502,9 @@ function onPosition(p) {
   if (!S.improveDone && !S.lastFetchPos && (!S.places.length || S.stale) && S.pos.accuracy > COARSE_ACCURACY_M) {
     if (!S.improveTimer) {
       if (body.dataset.state === 'locating') els.busyText.textContent = 'Improving location…';
+      // Too coarse to aim with, but close enough to pick the tiles: download them meanwhile
+      // (data.js memoizes per tile, so the search on the better fix finds them loaded).
+      if (!DEMO) prefetch(S.pos.lat, S.pos.lon, S.mode);
       S.improveTimer = setTimeout(() => {
         S.improveTimer = null;
         S.improveDone = true;
