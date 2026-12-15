@@ -1,5 +1,5 @@
 /* Open Compass service worker */
-const VERSION = 'v17';
+const VERSION = 'v18';
 const CACHE = `open-compass-${VERSION}`;
 // The opening_hours bundle (~360 KB, ~73 KB gzipped; see scripts/build_vendor.mjs) lives in
 // its own cache that survives app-version bumps, so a new release doesn't re-download it.

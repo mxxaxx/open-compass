@@ -5,7 +5,7 @@ Overture has no opening hours, so the app shows these places as "Hours unknown",
 places known to be open (data.js findOpenPlaces). build_tiles.py --extra merges them into the
 tiles and drops every one that duplicates an OpenStreetMap place.
 
-Covers NL, GB and DE (Germany), all four app modes, using Overture taxonomy names checked against release 2026-11-18.0:
+Covers NL, GB and DE (Germany), all five app modes, using Overture taxonomy names checked against release 2026-11-18.0:
   alcohol  liquor_store, beer_wine_spirits_store -> shop=alcohol;
            grocery_store / convenience_store of a known chain (or named "... wine ...") ->
            shop=supermarket / shop=convenience
@@ -14,6 +14,8 @@ Covers NL, GB and DE (Germany), all four app modes, using Overture taxonomy name
   bar      bar and its subtypes (cocktail_bar, wine_bar, ...) -> amenity=bar; pub, irish_pub,
            gastropub -> amenity=pub; beer_garden -> amenity=biergarten
   club     dance_club, nightlife_venue -> amenity=nightclub
+  cigarettes tobacco_shop -> shop=tobacco (vape shops are not mapped; fuel stations are left to
+           OSM, which covers them well, so gas_station is not read)
 (The taxonomy has no 'supermarket' or 'night_club' category: supermarkets are grocery_store and
 clubs are dance_club.)
 
@@ -50,8 +52,9 @@ BAR_CATEGORIES = {
     'beer_garden': 'biergarten',
 }
 CLUB_CATEGORIES = {'dance_club': 'nightclub', 'nightlife_venue': 'nightclub'}
+TOBACCO_CATEGORIES = {'tobacco_shop': 'tobacco'}
 ALL_CATEGORIES = sorted({*LIQUOR_CATEGORIES, *GROCERY_CATEGORIES, *CANNABIS_CATEGORIES,
-                         *BAR_CATEGORIES, *CLUB_CATEGORIES})
+                         *BAR_CATEGORIES, *CLUB_CATEGORIES, *TOBACCO_CATEGORIES})
 
 # Business registries alone (BrightQuery) list many web shops, holding companies and home offices;
 # require at least one consumer-facing POI source.
@@ -138,6 +141,8 @@ def classify(cat, name, brand, country, conf, poi_source):
         return None
     if cat in LIQUOR_CATEGORIES:
         return 'shop', LIQUOR_CATEGORIES[cat]
+    if cat in TOBACCO_CATEGORIES:
+        return 'shop', TOBACCO_CATEGORIES[cat]
     if cat in GROCERY_CATEGORIES:
         if LIQUOR_NAME_RE.search(name):
             return 'shop', 'alcohol'

@@ -38,11 +38,15 @@ const MODE_UI = {
     emoji: '🪩', kind: 'Club', one: 'club', many: 'clubs', what: 'club',
     idle: 'Points you to the nearest club that is open right now.',
   },
+  cigarettes: {
+    emoji: '🚬', kind: 'Shop', one: 'shop', many: 'shops', what: 'place selling cigarettes',
+    idle: 'Points you to the nearest open place selling cigarettes.',
+  },
 };
 const isMode = (m) => Object.prototype.hasOwnProperty.call(MODE_UI, m) && !!MODES[m];
 const modeName = (m) => `${MODE_UI[m].emoji} ${MODES[m].label}`;
 // Stored-mode aliases (older builds / hand-edited values); anything unknown falls back to alcohol.
-const LEGACY_MODES = { shop: 'alcohol', liquor: 'alcohol', coffeeshop: 'cannabis', pub: 'bar', nightclub: 'club' };
+const LEGACY_MODES = { shop: 'alcohol', liquor: 'alcohol', coffeeshop: 'cannabis', pub: 'bar', nightclub: 'club', tobacco: 'cigarettes', cigarette: 'cigarettes' };
 
 // iOS 13+ gates motion sensors behind a user-gesture permission prompt.
 const IOS_PERM = typeof DeviceOrientationEvent !== 'undefined'

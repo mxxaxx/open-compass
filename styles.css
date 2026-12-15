@@ -67,6 +67,11 @@ body[data-mode="club"] {
   --accent-rgb: 155, 107, 255;
   --accent-ink: #12062b;
 }
+body[data-mode="cigarettes"] {
+  --accent: #ff7a45;
+  --accent-rgb: 255, 122, 69;
+  --accent-ink: #220a02;
+}
 
 /* ---------- base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
@@ -764,6 +769,7 @@ body[data-state="error"] .msg-emoji {
 body[data-mode="cannabis"] { --accent-deep:#1f9a57; }
 body[data-mode="bar"] { --accent-deep:#17786d; }
 body[data-mode="club"] { --accent-deep:#6a3fd0; }
+body[data-mode="cigarettes"] { --accent-deep:#c2461a; }
 body {
   background:
     radial-gradient(110% 70% at 50% 22%, #121722, transparent 70%),

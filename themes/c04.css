@@ -23,6 +23,7 @@ html[data-theme="c04"] {
 html[data-theme="c04"] body[data-mode] { --accent: #7fe0d6; --accent-rgb: 127, 224, 214; --accent-ink: #0c1f3f; --accent-deep: #3fa7a0; }
 html[data-theme="c04"] body[data-mode="bar"] { --accent: #f2cf86; --accent-rgb: 242, 207, 134; --accent-deep: #c99a3e; }
 html[data-theme="c04"] body[data-mode="club"] { --accent: #c4b2ff; --accent-rgb: 196, 178, 255; --accent-deep: #8b73e6; }
+html[data-theme="c04"] body[data-mode="cigarettes"] { --accent: #ffab7a; --accent-rgb: 255, 171, 122; --accent-deep: #d9703a; }
 html[data-theme="c04"] body {
   font-family: var(--font); color: var(--text);
   background: radial-gradient(120% 62% at 50% 30%, #143a7d 0%, var(--deep) 46%, var(--abyss) 100%) fixed, var(--abyss);

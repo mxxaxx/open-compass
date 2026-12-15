@@ -61,6 +61,13 @@ html[data-theme="m07"] body[data-mode="club"] {
   --accent-rgb: 91, 47, 212;
   --accent-deep: #4722b0;
 }
+html[data-theme="m07"] body[data-mode="cigarettes"] {
+  --field: #b8461c;
+  --field-deep: #933815;
+  --accent: #b8461c;
+  --accent-rgb: 184, 70, 28;
+  --accent-deep: #933815;
+}
 html[data-theme="m07"] { background: var(--paper); }
 /* body stays transparent so the field (z-index:-1, painted above the root background) shows */
 html[data-theme="m07"] body { background: transparent; color: var(--ink); }
